@@ -1338,8 +1338,8 @@ fn check_voicing_constraints(
             }
         }
     }
-    if spec.inversion == Inversion::Second && spec.degree != Degree::I64 && spec.kind == ChordKind::Triad && !relaxed {
-        // Non-cadential 6/4 must be approached by step in the bass
+    if spec.inversion == Inversion::Second && spec.degree != Degree::I64 && spec.kind == ChordKind::Triad {
+        // Non-cadential 6/4 must be approached by step in the bass (RC12628 §1.1.6.3.17)
         if prev.pitches[0].generic_interval(pitches[0]) != 1 {
             stats.reject("C08.passing_64_stepwise_bass");
             return false;
@@ -1482,7 +1482,7 @@ fn score_candidate(
             notes.push("Cadential I6/4".into());
         }
         Inversion::Second => {
-            score -= 10;
+            score -= 55;
         }
         Inversion::Third => {
             score += 12;

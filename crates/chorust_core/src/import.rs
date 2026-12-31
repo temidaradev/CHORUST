@@ -142,6 +142,15 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
         return Err("No melodic notes found in MIDI file".into());
     }
 
+    // Build full-song pitch-class histogram across ALL non-drum tracks for accurate key detection
+    // (so e.g. Fallen Down's D-major accompaniment overrides an F#-C# soprano ostinato!).
+    let mut all_tracks_hist = [0.0f32; 12];
+    for t in &track_notes {
+        for &(_, _, n) in t {
+            all_tracks_hist[(n % 12) as usize] += 1.0;
+        }
+    }
+
     // Score each track to select the true lead melody: reward pitch variety (filters out single-note
     // percussion/click tracks), soprano/melody register (C4..D6), and monophonic clarity.
     let best_track = track_notes
@@ -212,7 +221,7 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
         pairs.push((strong, weak, tied));
     }
 
-    build_chorale_from_midi_pairs(title, &pairs, false, detected_bpm)
+    build_chorale_from_midi_pairs(title, &pairs, Some(&all_tracks_hist), false, detected_bpm)
 }
 
 fn read_vlq(data: &[u8], mut p: usize, end: usize) -> Option<(u32, usize)> {
@@ -300,7 +309,7 @@ fn import_audio_file(path: &Path, title: &str) -> Result<ChoraleInput, String> {
     }
 
     let pairs: Vec<(i16, Option<i16>, bool)> = seq.into_iter().map(|(m, gap)| (m, None, gap)).collect();
-    build_chorale_from_midi_pairs(title, &pairs, true, 96)
+    build_chorale_from_midi_pairs(title, &pairs, None, true, 96)
 }
 
 /// Compact YIN fundamental frequency estimator (de Cheveigné & Kawahara, 2002) for 110–1100 Hz.
@@ -362,6 +371,7 @@ fn yin_pitch(frame: &[f32], sr: f32) -> Option<f32> {
 fn build_chorale_from_midi_pairs(
     title: &str,
     raw: &[(i16, Option<i16>, bool)],
+    full_hist: Option<&[f32; 12]>,
     snap_audio: bool,
     bpm: u32,
 ) -> Result<ChoraleInput, String> {
@@ -373,10 +383,14 @@ fn build_chorale_from_midi_pairs(
     const MIN_P: [f32; 12] = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 
     let mut hist = [0.0f32; 12];
-    for &(m, w, _) in raw {
-        hist[m.rem_euclid(12) as usize] += 1.0;
-        if let Some(wm) = w {
-            hist[wm.rem_euclid(12) as usize] += 0.6;
+    if let Some(fh) = full_hist {
+        hist = *fh;
+    } else {
+        for &(m, w, _) in raw {
+            hist[m.rem_euclid(12) as usize] += 1.0;
+            if let Some(wm) = w {
+                hist[wm.rem_euclid(12) as usize] += 0.6;
+            }
         }
     }
     let last_pc = raw.last().unwrap().0.rem_euclid(12) as usize;
@@ -414,8 +428,10 @@ fn build_chorale_from_midi_pairs(
         }
     }
 
-    // Shift the ENTIRE melody uniformly by octaves (±12) so the melody fits cleanly inside Soprano
-    // range C4..A5 (60..81) without wrapping individual peak notes down an octave!
+    // Pick the uniform octave shift (-24..+24) that keeps the MAXIMUM number of melody notes
+    // naturally inside Soprano range C4..A5 (60..81) — breaking ties by centering the median
+    // near B4 (71) — so a single outlier high/low note late in a long song never shifts the
+    // whole melody into the wrong octave and causes octave-wrapping zig-zags!
     let mut all_pitches: Vec<i16> = Vec::with_capacity(raw.len() * 2);
     for &(m, w, _) in raw {
         all_pitches.push(m);
@@ -424,18 +440,18 @@ fn build_chorale_from_midi_pairs(
         }
     }
     all_pitches.sort_unstable();
-    let max_m = *all_pitches.last().unwrap_or(&72);
-    let min_m = *all_pitches.first().unwrap_or(&64);
-    let mut oct_shift = 0i16;
-    while max_m + oct_shift > 81 && min_m + oct_shift - 12 >= 60 {
-        oct_shift -= 12;
-    }
-    while min_m + oct_shift < 60 && max_m + oct_shift + 12 <= 81 {
-        oct_shift += 12;
-    }
-    if max_m + oct_shift > 81 {
-        oct_shift -= ((max_m + oct_shift - 81 + 11) / 12) * 12;
-    }
+    let median_m = all_pitches[all_pitches.len() / 2];
+    let oct_shift = [-36i16, -24, -12, 0, 12, 24, 36]
+        .into_iter()
+        .max_by_key(|&sh| {
+            let in_range = all_pitches
+                .iter()
+                .filter(|&&p| (60..=81).contains(&(p + sh)))
+                .count() as i32;
+            let sweet_dist = (median_m + sh - 71).abs() as i32;
+            (in_range, -sweet_dist)
+        })
+        .unwrap_or(0);
 
     let flats = best_key.prefers_flats();
     let tonic_pc = best_key.tonic_pc() as i16;

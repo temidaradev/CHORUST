@@ -790,7 +790,7 @@ fn build_melodic_views(
 
     for i in 0..slices.len() {
         let p = slices[i].pitches;
-        if p[0] > p[1] || p[1] > p[2] || p[2] > p[3] {
+        if p[0].midi() > p[1].midi() || p[1].midi() > p[2].midi() || p[2].midi() > p[3].midi() {
             crossover_count += 1;
         }
         if i > 0 {
@@ -799,7 +799,9 @@ fn build_melodic_views(
                 for v2 in (v1 + 1)..4 {
                     let da = prev[v1].semitone_diff(p[v1]);
                     let db = prev[v2].semitone_diff(p[v2]);
-                    if da == 0 && db == 0 {
+                    // Parallel/contrary 5ths and 8ves require both voices to move
+                    // (a stationary voice while the other leaps an octave is oblique re-voicing).
+                    if da == 0 || db == 0 {
                         continue;
                     }
                     if prev[v1].is_perfect_fifth(prev[v2]) && p[v1].is_perfect_fifth(p[v2]) {
