@@ -1,14 +1,13 @@
 [package]
 name = "chorust_cli"
-description = "CHORUST superoptimizer CLI"
-edition.workspace = true
 version.workspace = true
+edition.workspace = true
 license.workspace = true
+description = "CLI for CHORUST (CHORAL Bach chorale harmonization expert system)"
 
 [[bin]]
 name = "chorust"
 path = "src/main.rs"
 
 [dependencies]
-chorust_core.workspace = true
-chorust_sys.workspace = true
+chorust_core = { path = "../chorust_core" }

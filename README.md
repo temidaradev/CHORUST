@@ -1,93 +1,50 @@
 # CHORUST
 
-A CHORAL-inspired, GPU-accelerated x86-64 superoptimizer (AdaptiveCpp SYCL 2020 + Rust)
-that discovers SMT-proven peephole rewrite rules offline and exports them into the
-[`gprust`](https://github.com/temidaradev/gprust) `rustc` codegen backend.
+A clean-room **Rust** implementation of **Kemal Ebcioğlu's CHORAL** (1986–1988) rule-based expert system for harmonizing four-part chorales in the style of **Johann Sebastian Bach**, paired with a native **Qt6 / QML** desktop GUI.
 
-## How to Use CHORUST
+> The previous GPU-accelerated x86-64 superoptimizer is preserved on the [`legacy-superoptimizer`](../../tree/legacy-superoptimizer) branch.
 
-CHORUST is an **offline rule-discovery and verification tool** — you never run the
-superoptimizer during normal Rust builds. Its workflow has two modes:
+## Architecture (6 Interlocking CHORAL Viewpoints)
 
-### 1. Everyday use (already active inside `gprust`)
+Faithful to Ebcioğlu's IBM Research Report **RC 12628** (*Report on the CHORAL Project: An Expert System for Harmonizing Four-Part Chorales*, 1987) and *Journal of Logic Programming* (1990):
 
-The 61 SMT-proven rules discovered by CHORUST are already exported into
-`~/gprust/crates/gprust_ir/src/chorust_rules.rs` and run automatically whenever you
-compile Rust code with `gprust`:
+1. **Chord Skeleton View** (`crates/chorust_core/src/skeleton.rs`, `chord.rs`): Generate-and-test solver with backtracking and priority-ranked heuristics (RC12628 §1.1.6–§1.1.7) enforcing Bach voice ranges (`S: C4–A5`, `A: F3–D5`, `T: C3–A4`, `B: E2–D4`), voice spacing, cadence tables, modulations, seventh preparation/resolution, cadential/passing 6/4 rules, and zero parallel/contrary/exposed 5ths and 8ves.
+2. **Fill-In View** (`crates/chorust_core/src/fillin.rs`): Four lockstep voice state machines (`Normal`, `Suspension`, `Descending`) inserting passing notes, dissonant suspensions, accented descending passing notes, and neighbor tones at eighth-note resolution.
+3. **Melodic String View**: Per-voice note streams auditing melodic spans, intervals, and note counts.
+4. **Merged Melodic String View**: Pitch-merged streams detecting local melodic peaks (high corners).
+5. **Time-Slice View**: Eighth-note vertical verification ensuring zero voice crossings, false relations, or parallel 5ths/8ves after ornamentation.
+6. **Schenkerian Analysis View** (`crates/chorust_core/src/schenker.rs`): Bottom-up stack parser for the Descant (Urlinie `3-2-1` / `5-4-3-2-1` / `8-7-…-1`) and Bass (Bassbrechung `I–V–I` & linear progressions), rendered as nested slurs in the GUI.
+
+## Qt6 / QML GUI Features
+
+- **Interactive Soprano Melody Editor + 4-Part SATB Score Canvas**: Switch between **Piano Roll** (click Soprano band `C4–A5` to edit notes, right-click to toggle fermatas) and **Grand Staff** notation with live Roman numeral analysis and nested **Schenkerian Slurs**.
+- **Built-In Baroque Audio Playback**: Real-time synthesized 4-part playback via `Qt6::Multimedia` (`Pipe Organ`, `Harpsichord`, `Choir Pad`) with BPM control, SATB voice solo/mute toggles, and synchronized playhead.
+- **Original CHORAL BSL Solfège Editor**: Edit melodies in Ebcioğlu's original fixed-do solfège syntax (`anacrusis`, `tonic`, `fundprog`, `choralno`, `%%`, `do/re/mi/fa/sol/la/si`, `!`, `(a b)`, `'`), preloaded with 5 Bach chorales including RC12628's Chorale No. 33 (*Befiehl du deine Wege*).
+- **Export**: Standard 4-track MIDI (`.mid`), MusicXML 4.0 (`.musicxml`), and 16-bit PCM WAV (`.wav`).
+- **CHORAL 6-Viewpoint Inspector**: Inspect per-beat voicings, active RC12628 heuristics, hard-constraint pruning counts, backtracking statistics, and Schenkerian slurs.
+
+## Building & Running
+
+### With Nix (recommended)
 
 ```sh
-cd ~/gprust
 nix develop
-cargo build --release -p gprust_cli -p gprust_backend -p gprust_gpu --bins --lib
-export PATH="$PWD/target/release:$PATH"
-
-# Compile any Cargo project or standalone .rs file (CHORUST peepholes run automatically)
-gprust build
-GPRUST_OPT=1 gprust build --release
-
-# A/B test with CHORUST peepholes disabled
-GPRUST_NO_PEEPHOLE=1 gprust build
+cmake -B build -G Ninja
+cmake --build build
+./build/gui/chorust-gui
 ```
 
-### 2. Discovering, verifying, and updating rules with `chorust`
+### CLI Tool
 
 ```sh
-cd ~/CHORUST
-nix develop                                   # CUDA 12.8 + AdaptiveCpp, Rust nightly, Bitwuzla, Z3
-# or: nix develop .#intel                     # Portable SSCP / Level Zero (Intel Arc)
-
-cargo build --release
-```
-
-Common CLI commands:
-
-```sh
-# Check which SYCL GPU device is detected
-./target/release/chorust info
-
-# Search for optimal x86-64 sequences for one target or all 28 Gate 1 targets
-# (runs GPU search -> 1M-vector CPU filter -> Bitwuzla/Z3 SMT proof + CEGIS)
-./target/release/chorust search --target abs
-./target/release/chorust search --target mul_45 --profile generic
-./target/release/chorust search --all-gate1
-
-# Run on CPU threads instead of GPU, or swap SMT solver
-./target/release/chorust search --target sdiv_8 --device cpu --threads 16 --solver z3
-
-# Benchmark GPU vs CPU search throughput for L=1..4 (checks identical hit sets)
-LC_ALL=C ./target/release/chorust bench --max-len 4 --arity 1
-LC_ALL=C ./target/release/chorust bench --max-len 4 --arity 2
-
-# Rebuild the full rule database (all Gate 1 + generalized muls + magic-number divisions)
-./target/release/chorust build-db --out rules/rules.json
-
-# Independently re-verify every rule and SHA-256 certificate in rules/rules.json
-./target/release/chorust verify rules/rules.json --solver bitwuzla
-./target/release/chorust verify rules/rules.json --solver z3
-
-# Export verified rules into gprust after adding new targets to crates/chorust_core/src/targets.rs
-./target/release/chorust export-gprust \
-  --db rules/rules.json \
-  --out ~/gprust/crates/gprust_ir/src/chorust_rules.rs
-
-# Run the full self-contained test suite (GPU==CPU determinism, Gate 1, CEGIS, Gate 2 DB)
-cargo test --release
-```
-
-To build the portable SSCP JIT kernel (works on both GTX 1050 Ti and Intel Arc Level Zero):
-
-```sh
-CHORUST_ACPP_TARGETS=generic cargo build --release
+cargo test --workspace
+cargo run --release --bin chorust -- --list
+cargo run --release --bin chorust -- --preset 0 --midi out.mid --musicxml out.musicxml --wav out.wav
 ```
 
 ## Layout
 
-| Path | Description |
-|---|---|
-| `kernels/` | Standalone AdaptiveCpp SYCL + host CPU library (`libchorust_gpu.so`) |
-| `crates/chorust_sys` | Safe Rust FFI wrapper (CMake/Ninja build, `CHORUST_ACPP_TARGETS=cuda:sm_61` or `generic`) |
-| `crates/chorust_core` | ISA mirror, targets (pure + `gprust_ir::interp`), x86-64 cost model (Zen 3 / Generic), SMT CEGIS prover, rule DB & generalizer |
-| `crates/chorust_cli` | `chorust` CLI and self-contained integration tests |
-| `rules/rules.json` | 61 SMT-proven rules with Zen 3 / Generic costs and SHA-256 proof certificates |
-| `DESIGN.md` | Architecture, ISA, canonical pruning, GPU kernel layout, SMT verification, cost model, gprust integration |
-| `BENCHMARKS.md` | GPU vs CPU search throughput, GPU utilization, and `gprust` Phase 4 code-size / runtime deltas |
+- `crates/chorust_core/` — Pure-Rust CHORAL engine (zero external crate dependencies)
+- `crates/chorust_ffi/` — C ABI static library (`libchorust_ffi.a`) bridging Rust to Qt6
+- `crates/chorust_cli/` — Command-line harmonizer & exporter
+- `gui/` — Native Qt6 / QML desktop application (`chorust-gui`)

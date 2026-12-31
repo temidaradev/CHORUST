@@ -1,0 +1,12 @@
+[package]
+name = "chorust_ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "C ABI FFI bridge exposing the CHORUST CHORAL engine to Qt6/QML"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+chorust_core = { path = "../chorust_core" }

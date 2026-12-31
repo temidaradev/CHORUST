@@ -1,6 +1,9 @@
 /target
 /build
-*.o
-*.so
-*.smt2.tmp
-.smt_cache/
+/build-*
+result
+result-*
+*.wav
+*.mid
+*.musicxml
+.DS_Store
