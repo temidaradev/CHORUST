@@ -319,13 +319,21 @@ void ChoralBackend::play() {
     m_audioBuffer->open(QIODevice::ReadOnly);
 
     m_audioSink = std::make_unique<QAudioSink>(dev, format);
-    connect(m_audioSink.get(), &QAudioSink::stateChanged, this, [this](QAudio::State st) {
-        if (st == QAudio::IdleState || st == QAudio::StoppedState) {
-            if (m_playing) {
-                stop();
+    QAudioSink* sinkPtr = m_audioSink.get();
+    connect(
+        sinkPtr,
+        &QAudioSink::stateChanged,
+        this,
+        [this, sinkPtr](QAudio::State st) {
+            if (m_audioSink.get() != sinkPtr) return;
+            if (st == QAudio::IdleState || st == QAudio::StoppedState) {
+                if (m_playing) {
+                    stop();
+                }
             }
-        }
-    });
+        },
+        Qt::QueuedConnection
+    );
 
     m_playing = true;
     m_activeSlice = 0;
@@ -339,7 +347,11 @@ void ChoralBackend::play() {
 
 void ChoralBackend::stop() {
     m_playTimer.stop();
+    const bool wasPlaying = m_playing;
+    m_playing = false;
+
     if (m_audioSink) {
+        m_audioSink->disconnect(this);
         m_audioSink->stop();
         m_audioSink.reset();
     }
@@ -347,8 +359,7 @@ void ChoralBackend::stop() {
         m_audioBuffer->close();
         m_audioBuffer.reset();
     }
-    if (m_playing) {
-        m_playing = false;
+    if (wasPlaying) {
         emit playingChanged();
     }
     if (m_activeSlice != -1) {
