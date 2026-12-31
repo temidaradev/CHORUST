@@ -54,7 +54,7 @@ int32_t chorust_harmonize(
 /* Full state + all 6 viewpoints as JSON for QML UI */
 char* chorust_state_json(const ChorustEngine* engine);
 
-/* Audio Synthesis (16-bit signed mono PCM) */
+/* Audio Synthesis (16-bit signed interleaved stereo PCM) */
 ChorustAudioBuffer chorust_synthesize_pcm(
     const ChorustEngine* engine,
     uint32_t bpm,

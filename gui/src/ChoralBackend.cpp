@@ -306,7 +306,8 @@ void ChoralBackend::play() {
 
     QAudioFormat format;
     format.setSampleRate(static_cast<int>(kSampleRate));
-    format.setChannelCount(1);
+    format.setChannelCount(2);
+    format.setChannelConfig(QAudioFormat::ChannelConfigStereo);
     format.setSampleFormat(QAudioFormat::Int16);
 
     const QAudioDevice dev = QMediaDevices::defaultAudioOutput();
