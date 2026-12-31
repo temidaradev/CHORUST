@@ -130,22 +130,19 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
         return Err("No melodic notes found in MIDI file".into());
     }
 
-    // Score each track to select the lead melody: prefer tracks that start near the beginning,
-    // sit in soprano/melody register (>= 60), and have substantial note count.
-    let global_first = track_notes
-        .iter()
-        .filter_map(|t| t.iter().map(|&(st, _, _)| st).min())
-        .min()
-        .unwrap_or(0);
-
+    // Score each track to select the true lead melody: reward pitch variety (filters out single-note
+    // percussion/click tracks), soprano/melody register (C4..D6), and monophonic clarity.
     let best_track = track_notes
         .iter()
         .max_by_key(|t| {
-            let first = t.iter().map(|&(st, _, _)| st).min().unwrap_or(u32::MAX);
+            let mut uniq: Vec<u8> = t.iter().map(|&(_, _, n)| n).collect();
+            uniq.sort_unstable();
+            uniq.dedup();
             let avg_pitch = t.iter().map(|&(_, _, n)| n as i64).sum::<i64>() / (t.len() as i64);
-            let starts_early: i64 = if first <= global_first + division * 4 { 400 } else { 0 };
-            let enough_notes: i64 = if t.len() >= 16 { 200 } else { t.len() as i64 * 10 };
-            starts_early + enough_notes + avg_pitch * 4
+            let in_melody_reg: i64 = if (60..=86).contains(&avg_pitch) { 300 } else if avg_pitch >= 55 { 120 } else { -200 };
+            let enough_notes: i64 = if t.len() >= 24 { 180 } else { t.len() as i64 * 6 };
+            let variety: i64 = (uniq.len().min(20) as i64) * 35;
+            in_melody_reg + enough_notes + variety + avg_pitch
         })
         .unwrap();
 
@@ -403,15 +400,28 @@ fn build_chorale_from_midi_pairs(
         }
     }
 
-    // Only shift octave if the melody median sits outside comfortable Soprano range (E4..G5)
-    let mut sorted: Vec<i16> = raw.iter().map(|&(m, _, _)| m).collect();
-    sorted.sort_unstable();
-    let median = sorted[sorted.len() / 2];
-    let oct_shift = if (66..=79).contains(&median) {
-        0
-    } else {
-        ((72 - median) as f32 / 12.0).round() as i16 * 12
-    };
+    // Shift the ENTIRE melody uniformly by octaves (±12) so the melody fits cleanly inside Soprano
+    // range C4..A5 (60..81) without wrapping individual peak notes down an octave!
+    let mut all_pitches: Vec<i16> = Vec::with_capacity(raw.len() * 2);
+    for &(m, w, _) in raw {
+        all_pitches.push(m);
+        if let Some(wm) = w {
+            all_pitches.push(wm);
+        }
+    }
+    all_pitches.sort_unstable();
+    let max_m = *all_pitches.last().unwrap_or(&72);
+    let min_m = *all_pitches.first().unwrap_or(&64);
+    let mut oct_shift = 0i16;
+    while max_m + oct_shift > 81 && min_m + oct_shift - 12 >= 60 {
+        oct_shift -= 12;
+    }
+    while min_m + oct_shift < 60 && max_m + oct_shift + 12 <= 81 {
+        oct_shift += 12;
+    }
+    if max_m + oct_shift > 81 {
+        oct_shift -= ((max_m + oct_shift - 81 + 11) / 12) * 12;
+    }
 
     let flats = best_key.prefers_flats();
     let tonic_pc = best_key.tonic_pc() as i16;
