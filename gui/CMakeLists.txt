@@ -12,12 +12,14 @@ qt_add_qml_module(chorust-gui
     URI Chorust
     VERSION 1.0
     QML_FILES
+        qml/Theme.qml
         qml/Main.qml
         qml/ScoreCanvas.qml
         qml/InspectorPanel.qml
         qml/SolfegeDialog.qml
         qml/ClassicButton.qml
         qml/ClassicCheckBox.qml
+        qml/GroupFrame.qml
 )
 
 target_link_libraries(chorust-gui PRIVATE

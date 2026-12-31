@@ -1,26 +1,28 @@
 import QtQuick
 import QtQuick.Controls
 
-// Sunken 3D viewport frame containing the Engraved Grand Staff / Matrix Roll
+// Sunken 3D score viewport: Engraved Grand Staff (curly brace, vector clefs, beamed 8ths, Schenker slurs)
+// + Classic Matrix Roll editor with live hover pitch crosshair & auto-scrolling playhead
 Rectangle {
     id: root
-    color: "#fbf8ef"
+    required property var theme
+    color: theme.scorePaper
 
     property bool staffMode: true
     property bool showSchenker: true
     property bool showOrnaments: true
+    property string hoverInfo: ""
+    property int hoverBeat: -1
+    property int hoverMidi: -1
 
     readonly property int minMidi: 38   // D2
     readonly property int maxMidi: 82   // Bb5
     readonly property int totalSemis: maxMidi - minMidi + 1
     readonly property int rowHeight: 14
-    readonly property int keyStripWidth: 54
-    readonly property int beatWidth: 66
-    readonly property int headerHeight: 46
-    readonly property int footerHeight: 56
-
-    // Classic drafting / engraver ink palette: Bass=burgundy, Tenor=forest, Alto=navy, Soprano=black
-    readonly property var voiceColors: ["#7a1212", "#0b5d1e", "#003388", "#111111"]
+    readonly property int keyStripWidth: 56
+    readonly property int beatWidth: 68
+    readonly property int headerHeight: 48
+    readonly property int footerHeight: 58
 
     function beatCount() {
         let beats = backend.state.inputBeats
@@ -38,30 +40,45 @@ Rectangle {
         return names[((midi % 12) + 12) % 12] + oct
     }
 
+    function ensurePlayheadVisible() {
+        if (backend.activeSlice < 0) return
+        let originX = staffMode ? 96 : keyStripWidth
+        let px = originX + backend.activeSlice * (beatWidth / 2)
+        if (px < flick.contentX + 60 || px > flick.contentX + flick.width - 120) {
+            let target = Math.max(0, Math.min(px - flick.width * 0.28, flick.contentWidth - flick.width))
+            flick.contentX = target
+        }
+    }
+
     Connections {
         target: backend
         function onStateChanged() { canvas.requestPaint() }
-        function onActiveSliceChanged() { canvas.requestPaint() }
+        function onActiveSliceChanged() { ensurePlayheadVisible(); canvas.requestPaint() }
         function onSelectedBeatChanged() { canvas.requestPaint() }
+    }
+    Connections {
+        target: root.theme
+        function onCurrentIndexChanged() { canvas.requestPaint() }
+        function onDarkScorePaperChanged() { canvas.requestPaint() }
     }
     onStaffModeChanged: canvas.requestPaint()
     onShowSchenkerChanged: canvas.requestPaint()
     onShowOrnamentsChanged: canvas.requestPaint()
 
-    // Classic 2px sunken 3D bevel around the viewport
-    Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: "#404040"; z: 10 }
-    Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.bottom: parent.bottom; width: 1; color: "#404040"; z: 10 }
-    Rectangle { anchors.top: parent.top; anchors.topMargin: 1; anchors.left: parent.left; anchors.leftMargin: 1; anchors.right: parent.right; anchors.rightMargin: 1; height: 1; color: "#808080"; z: 10 }
-    Rectangle { anchors.top: parent.top; anchors.topMargin: 1; anchors.left: parent.left; anchors.leftMargin: 1; anchors.bottom: parent.bottom; anchors.bottomMargin: 1; width: 1; color: "#808080"; z: 10 }
-    Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: "#ffffff"; z: 10 }
-    Rectangle { anchors.top: parent.top; anchors.right: parent.right; anchors.bottom: parent.bottom; width: 1; color: "#ffffff"; z: 10 }
+    // Classic 2px sunken 3D frame around score viewport
+    Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: theme.bevelDeep; z: 10 }
+    Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.bottom: parent.bottom; width: 1; color: theme.bevelDeep; z: 10 }
+    Rectangle { anchors.top: parent.top; anchors.topMargin: 1; anchors.left: parent.left; anchors.leftMargin: 1; anchors.right: parent.right; anchors.rightMargin: 1; height: 1; color: theme.bevelLo; z: 10 }
+    Rectangle { anchors.top: parent.top; anchors.topMargin: 1; anchors.left: parent.left; anchors.leftMargin: 1; anchors.bottom: parent.bottom; anchors.bottomMargin: 1; width: 1; color: theme.bevelLo; z: 10 }
+    Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: theme.bevelHi; z: 10 }
+    Rectangle { anchors.top: parent.top; anchors.right: parent.right; anchors.bottom: parent.bottom; width: 1; color: theme.bevelHi; z: 10 }
 
     Flickable {
         id: flick
         anchors.fill: parent
         anchors.margins: 2
         clip: true
-        contentWidth: Math.max(width, keyStripWidth + beatCount() * beatWidth + 80)
+        contentWidth: Math.max(width, (staffMode ? 96 : keyStripWidth) + beatCount() * beatWidth + 90)
         contentHeight: Math.max(height, staffMode ? 600 : (headerHeight + totalSemis * rowHeight + footerHeight))
         boundsBehavior: Flickable.StopAtBounds
 
@@ -76,7 +93,7 @@ Rectangle {
             onPaint: {
                 let ctx = getContext("2d")
                 ctx.reset()
-                ctx.fillStyle = root.staffMode ? "#fbf8ef" : "#f4f2eb"
+                ctx.fillStyle = root.staffMode ? root.theme.scorePaper : root.theme.matrixPaper
                 ctx.fillRect(0, 0, width, height)
 
                 if (root.staffMode) {
@@ -86,7 +103,6 @@ Rectangle {
                 }
             }
 
-            // Convert MIDI to approximate diatonic staff step (C4 = 28)
             function midiToDiatonicStep(midi) {
                 const map = [0, 0, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6]
                 let oct = Math.floor(midi / 12) - 1
@@ -94,72 +110,125 @@ Rectangle {
                 return oct * 7 + map[pc]
             }
 
+            // Crisp vector curly piano brace `{`
+            function drawCurlyBrace(ctx, x, topY, botY, ink) {
+                let midY = (topY + botY) * 0.5
+                ctx.strokeStyle = ink
+                ctx.lineWidth = 2.0
+                ctx.beginPath()
+                ctx.moveTo(x + 8, topY)
+                ctx.bezierCurveTo(x - 2, topY + 26, x + 7, midY - 16, x - 4, midY)
+                ctx.bezierCurveTo(x + 7, midY + 16, x - 2, botY - 26, x + 8, botY)
+                ctx.stroke()
+            }
+
+            // Clean vector Treble G-clef
+            function drawTrebleClef(ctx, x, trebleTop, lineGap, ink) {
+                let gLine = trebleTop + 3 * lineGap
+                ctx.strokeStyle = ink
+                ctx.lineWidth = 1.7
+                ctx.beginPath()
+                // Bottom hook up through center stem to top loop
+                ctx.moveTo(x - 3, trebleTop + 5.1 * lineGap)
+                ctx.quadraticCurveTo(x + 4, trebleTop + 5.4 * lineGap, x + 3, trebleTop + 4.4 * lineGap)
+                ctx.lineTo(x + 1, trebleTop - 1.1 * lineGap)
+                ctx.bezierCurveTo(x + 9, trebleTop - 1.3 * lineGap, x + 11, trebleTop + 0.8 * lineGap, x - 4, trebleTop + 2.3 * lineGap)
+                ctx.bezierCurveTo(x - 11, trebleTop + 3.2 * lineGap, x - 4, trebleTop + 4.3 * lineGap, x + 5, trebleTop + 3.8 * lineGap)
+                ctx.bezierCurveTo(x + 11, trebleTop + 3.4 * lineGap, x + 9, trebleTop + 2.2 * lineGap, x + 2, gLine - 3)
+                ctx.bezierCurveTo(x - 4, gLine - 2, x - 4, gLine + 5, x + 2, gLine + 4)
+                ctx.stroke()
+            }
+
+            // Clean vector Bass F-clef
+            function drawBassClef(ctx, x, bassTop, lineGap, ink) {
+                let fLine = bassTop + lineGap
+                ctx.fillStyle = ink
+                ctx.strokeStyle = ink
+                ctx.lineWidth = 2.0
+                // Starting bulb on F line
+                ctx.beginPath()
+                ctx.arc(x - 2, fLine, 3.3, 0, Math.PI * 2)
+                ctx.fill()
+                // Arch curving right & down
+                ctx.beginPath()
+                ctx.moveTo(x - 2, fLine)
+                ctx.bezierCurveTo(x - 2, bassTop - 2, x + 11, bassTop - 1, x + 10, bassTop + 1.4 * lineGap)
+                ctx.bezierCurveTo(x + 9, bassTop + 2.8 * lineGap, x + 1, bassTop + 3.5 * lineGap, x - 5, bassTop + 3.9 * lineGap)
+                ctx.stroke()
+                // Two dots flanking the F line
+                ctx.beginPath(); ctx.arc(x + 14, fLine - 4.5, 1.9, 0, Math.PI * 2); ctx.fill()
+                ctx.beginPath(); ctx.arc(x + 14, fLine + 4.5, 1.9, 0, Math.PI * 2); ctx.fill()
+            }
+
             function drawGrandStaff(ctx) {
                 let nBeats = root.beatCount()
-                let trebleTop = 148
+                let trebleTop = 152
                 let lineGap = 13
-                let bassTop = trebleTop + 140
-                let leftX = 86
+                let bassTop = trebleTop + 142
+                let leftX = 96
+                let vc = root.theme.voiceColors
 
-                // Engraved title header on parchment paper
-                ctx.fillStyle = "#111111"
+                // Engraved Score Header
+                ctx.fillStyle = root.theme.scoreInk
                 ctx.font = "bold 17px serif"
-                ctx.fillText(backend.state.title || "Chorale", 28, 34)
-                ctx.fillStyle = "#444444"
+                ctx.fillText(backend.state.title || "Chorale", 30, 34)
+                ctx.fillStyle = root.theme.scoreSubInk
                 ctx.font = "italic 11px serif"
                 let keyLbl = (backend.state.isMinor ? "A minor" : "C major") +
-                    "  —  Harmonized by CHORUST (after K. Ebcioğlu's CHORAL, RC 12628)"
-                ctx.fillText(keyLbl, 28, 52)
+                    "  —  CHORUST (clean-room implementation of K. Ebcioğlu's CHORAL, RC 12628)"
+                ctx.fillText(keyLbl, 30, 52)
 
-                // Voice ink legend top-right
+                // Voice ink legend
                 let legend = [
-                    { t: "Soprano", c: voiceColors[3] },
-                    { t: "Alto", c: voiceColors[2] },
-                    { t: "Tenor", c: voiceColors[1] },
-                    { t: "Bass", c: voiceColors[0] }
+                    { t: "Soprano", c: vc[3] },
+                    { t: "Alto", c: vc[2] },
+                    { t: "Tenor", c: vc[1] },
+                    { t: "Bass", c: vc[0] }
                 ]
                 for (let k = 0; k < 4; ++k) {
-                    let lx = 28 + k * 76
+                    let lx = 30 + k * 78
                     ctx.fillStyle = legend[k].c
                     ctx.fillRect(lx, 62, 10, 8)
-                    ctx.fillStyle = "#222222"
+                    ctx.fillStyle = root.theme.scoreSubInk
                     ctx.font = "10px sans-serif"
                     ctx.fillText(legend[k].t, lx + 14, 70)
                 }
 
-                // Grand staff left bracket bar
-                let rightX = Math.max(width - 28, leftX + nBeats * beatWidth + 20)
-                ctx.strokeStyle = "#111111"
-                ctx.lineWidth = 2.0
+                let rightX = Math.max(width - 28, leftX + nBeats * beatWidth + 24)
+                // Brace + Left System Barline
+                drawCurlyBrace(ctx, 18, trebleTop, bassTop + 4 * lineGap, root.theme.scoreInk)
+                ctx.strokeStyle = root.theme.scoreInk
+                ctx.lineWidth = 1.8
                 ctx.beginPath()
-                ctx.moveTo(26, trebleTop)
-                ctx.lineTo(26, bassTop + 4 * lineGap)
+                ctx.moveTo(28, trebleTop)
+                ctx.lineTo(28, bassTop + 4 * lineGap)
                 ctx.stroke()
 
-                // Staff lines (5 treble, 5 bass)
-                ctx.strokeStyle = "#2a2a2a"
+                // 5 Treble + 5 Bass Staff Lines
+                ctx.strokeStyle = root.theme.scoreStaff
                 ctx.lineWidth = 1.0
                 for (let l = 0; l < 5; ++l) {
                     let ty = trebleTop + l * lineGap
                     let by = bassTop + l * lineGap
-                    ctx.beginPath(); ctx.moveTo(26, ty); ctx.lineTo(rightX, ty); ctx.stroke()
-                    ctx.beginPath(); ctx.moveTo(26, by); ctx.lineTo(rightX, by); ctx.stroke()
+                    ctx.beginPath(); ctx.moveTo(28, ty); ctx.lineTo(rightX, ty); ctx.stroke()
+                    ctx.beginPath(); ctx.moveTo(28, by); ctx.lineTo(rightX, by); ctx.stroke()
                 }
 
-                // Double barline at end
+                // Final Double Barline
+                ctx.strokeStyle = root.theme.scoreInk
                 ctx.lineWidth = 1.0
                 ctx.beginPath(); ctx.moveTo(rightX - 5, trebleTop); ctx.lineTo(rightX - 5, bassTop + 4 * lineGap); ctx.stroke()
                 ctx.lineWidth = 3.0
                 ctx.beginPath(); ctx.moveTo(rightX, trebleTop); ctx.lineTo(rightX, bassTop + 4 * lineGap); ctx.stroke()
 
-                // Classic Treble & Bass clef marks + Time Signature C
-                ctx.fillStyle = "#111111"
-                ctx.font = "bold 28px serif"
-                ctx.fillText("G", 32, trebleTop + 3.4 * lineGap)
-                ctx.fillText("F", 34, bassTop + 2.5 * lineGap)
+                // Vector Clefs + Common Time Signature
+                drawTrebleClef(ctx, 43, trebleTop, lineGap, root.theme.scoreInk)
+                drawBassClef(ctx, 42, bassTop, lineGap, root.theme.scoreInk)
+
+                ctx.fillStyle = root.theme.scoreInk
                 ctx.font = "bold 20px serif"
-                ctx.fillText("C", 58, trebleTop + 2.6 * lineGap)
-                ctx.fillText("C", 58, bassTop + 2.6 * lineGap)
+                ctx.fillText("C", 68, trebleTop + 2.55 * lineGap)
+                ctx.fillText("C", 68, bassTop + 2.55 * lineGap)
 
                 let skel = backend.state.skeleton || []
                 let slices = backend.state.slices || []
@@ -168,27 +237,23 @@ Rectangle {
 
                 function yForVoiceMidi(v, midi) {
                     let d = midiToDiatonicStep(midi)
-                    if (v >= 2) {
-                        // Treble top line F5 = diatonic 38
-                        return trebleTop + (38 - d) * (lineGap / 2)
-                    } else {
-                        // Bass top line A3 = diatonic 26
-                        return bassTop + (26 - d) * (lineGap / 2)
-                    }
+                    return (v >= 2)
+                        ? trebleTop + (38 - d) * (lineGap / 2)
+                        : bassTop + (26 - d) * (lineGap / 2)
                 }
 
-                // Beat columns, barlines, fermatas, and Roman numeral analysis
+                // Beat columns, barlines, fermatas, Roman numerals
                 for (let b = 0; b < nBeats; ++b) {
                     let x = leftX + b * beatWidth
 
                     if (b === backend.selectedBeat) {
-                        ctx.fillStyle = "rgba(0, 0, 128, 0.08)"
+                        ctx.fillStyle = root.theme.useDarkPaper ? "rgba(109, 168, 230, 0.12)" : "rgba(0, 60, 140, 0.08)"
                         ctx.fillRect(x - 10, trebleTop - 55, beatWidth, (bassTop + 4 * lineGap) - trebleTop + 140)
                     }
 
                     let isBar = anacrusis ? (b === 1 || (b > 1 && (b - 1) % 4 === 0)) : (b % 4 === 0)
                     if (isBar && b > 0) {
-                        ctx.strokeStyle = "#222222"
+                        ctx.strokeStyle = root.theme.scoreStaff
                         ctx.lineWidth = 1.1
                         ctx.beginPath()
                         ctx.moveTo(x - 14, trebleTop)
@@ -196,52 +261,67 @@ Rectangle {
                         ctx.stroke()
                     }
 
-                    // Beat number faintly above
-                    ctx.fillStyle = (b === backend.selectedBeat) ? "#000080" : "#777777"
+                    // Beat number
+                    ctx.fillStyle = (b === backend.selectedBeat) ? root.theme.accentText : root.theme.scoreSubInk
                     ctx.font = "9px monospace"
                     ctx.fillText("" + (b + 1), x + 4, trebleTop - 42)
 
                     if (skel[b]) {
-                        // Fermata above treble staff
                         if (skel[b].fermata) {
-                            ctx.strokeStyle = "#111111"
+                            ctx.strokeStyle = root.theme.scoreInk
                             ctx.lineWidth = 1.4
                             ctx.beginPath()
                             ctx.arc(x + 8, trebleTop - 22, 8, Math.PI, 0, false)
                             ctx.stroke()
-                            ctx.fillStyle = "#111111"
+                            ctx.fillStyle = root.theme.scoreInk
                             ctx.beginPath()
                             ctx.arc(x + 8, trebleTop - 23, 1.8, 0, Math.PI * 2)
                             ctx.fill()
                         }
 
-                        // Roman numeral analysis below bass staff (classic academic serif)
-                        ctx.fillStyle = skel[b].fermata ? "#7a1212" : "#111111"
+                        ctx.fillStyle = skel[b].fermata ? root.theme.schenkerPrimary : root.theme.scoreInk
                         ctx.font = (skel[b].fermata ? "bold " : "") + "12px serif"
                         ctx.fillText(skel[b].roman, x - 4, bassTop + 4 * lineGap + 64)
                     }
                 }
 
-                // Draw engraved SATB notes
+                // Draw engraved SATB notes with beamed eighth-note pairs!
                 for (let v = 0; v < 4; ++v) {
-                    let col = voiceColors[v]
+                    let col = vc[v]
                     let stemUp = (v === 3 || v === 1)
+
+                    // Collect note events for this voice so we can beam eighth pairs within a beat
+                    let events = []
                     let s = 0
                     while (s < slices.length) {
                         let sl = slices[s]
                         let midi = sl.pitches[v]
-                        let orn = sl.ornaments[v]
                         let span = 1
                         while (s + span < slices.length && !slices[s + span].struck[v] && slices[s + span].pitches[v] === midi) {
                             span++
                         }
+                        events.push({
+                            slice: s,
+                            beat: sl.beat,
+                            span: span,
+                            midi: midi,
+                            name: sl.names[v],
+                            orn: sl.ornaments[v],
+                            nx: leftX + s * sliceW + 8,
+                            ny: yForVoiceMidi(v, midi)
+                        })
+                        s += span
+                    }
 
-                        let nx = leftX + s * sliceW + 8
-                        let ny = yForVoiceMidi(v, midi)
-                        let d = midiToDiatonicStep(midi)
+                    // Draw noteheads, ledger lines, accidentals, stems & beams
+                    for (let eIdx = 0; eIdx < events.length; ++eIdx) {
+                        let ev = events[eIdx]
+                        let nx = ev.nx
+                        let ny = ev.ny
+                        let d = midiToDiatonicStep(ev.midi)
 
                         // Ledger lines
-                        ctx.strokeStyle = "#222222"
+                        ctx.strokeStyle = root.theme.scoreStaff
                         ctx.lineWidth = 1.0
                         if (v >= 2) {
                             for (let ld = 28; ld >= d; ld -= 2) {
@@ -264,51 +344,65 @@ Rectangle {
                         }
 
                         // Accidental
-                        let nm = sl.names[v]
-                        if (nm.indexOf("#") >= 0) {
+                        if (ev.name.indexOf("#") >= 0) {
                             ctx.fillStyle = col; ctx.font = "bold 12px serif"
                             ctx.fillText("♯", nx - 15, ny + 4)
-                        } else if (nm.indexOf("b") >= 0) {
+                        } else if (ev.name.indexOf("b") >= 0) {
                             ctx.fillStyle = col; ctx.font = "bold 12px serif"
                             ctx.fillText("♭", nx - 15, ny + 4)
                         }
 
-                        // Notehead (classic tilted oval)
+                        // Notehead
                         ctx.fillStyle = col
                         ctx.beginPath()
                         ctx.ellipse(nx, ny, 5.2, 3.8, -0.32, 0, Math.PI * 2)
                         ctx.fill()
 
-                        // Subtle square box around fill-in ornaments if enabled
-                        if (root.showOrnaments && v < 3 && orn !== "skeletal") {
-                            ctx.strokeStyle = "#886600"
+                        // Ornament box marker
+                        if (root.showOrnaments && v < 3 && ev.orn !== "skeletal") {
+                            ctx.strokeStyle = root.theme.useDarkPaper ? "#e0b048" : "#996600"
                             ctx.lineWidth = 0.9
                             ctx.strokeRect(nx - 7, ny - 6, 14, 12)
                         }
 
-                        // Stem
+                        // Check if this eighth note beams with the next eighth note in the same beat
+                        let canBeamNext = (ev.span === 1) && (eIdx + 1 < events.length) &&
+                            (events[eIdx + 1].span === 1) && (events[eIdx + 1].beat === ev.beat) &&
+                            (ev.slice % 2 === 0)
+                        let beamedWithPrev = (ev.span === 1) && (eIdx > 0) &&
+                            (events[eIdx - 1].span === 1) && (events[eIdx - 1].beat === ev.beat) &&
+                            (events[eIdx - 1].slice % 2 === 0)
+
                         ctx.strokeStyle = col
                         ctx.lineWidth = 1.25
                         let sx = stemUp ? (nx + 4.8) : (nx - 4.8)
                         let syEnd = stemUp ? (ny - 28) : (ny + 28)
-                        ctx.beginPath()
-                        ctx.moveTo(sx, ny)
-                        ctx.lineTo(sx, syEnd)
-                        ctx.stroke()
 
-                        // Eighth-note flag
-                        if (span === 1) {
-                            ctx.beginPath()
-                            ctx.moveTo(sx, syEnd)
-                            ctx.quadraticCurveTo(sx + 6, stemUp ? (syEnd + 5) : (syEnd - 5), sx + 6, stemUp ? (syEnd + 11) : (syEnd - 11))
-                            ctx.stroke()
+                        if (canBeamNext) {
+                            let ev2 = events[eIdx + 1]
+                            let sx2 = stemUp ? (ev2.nx + 4.8) : (ev2.nx - 4.8)
+                            let beamY = stemUp ? Math.min(ny, ev2.ny) - 28 : Math.max(ny, ev2.ny) + 28
+                            // Stem 1
+                            ctx.beginPath(); ctx.moveTo(sx, ny); ctx.lineTo(sx, beamY); ctx.stroke()
+                            // Stem 2
+                            ctx.beginPath(); ctx.moveTo(sx2, ev2.ny); ctx.lineTo(sx2, beamY); ctx.stroke()
+                            // Thick horizontal engraver beam
+                            ctx.lineWidth = 3.4
+                            ctx.beginPath(); ctx.moveTo(sx - 0.5, beamY); ctx.lineTo(sx2 + 0.5, beamY); ctx.stroke()
+                            ctx.lineWidth = 1.25
+                        } else if (!beamedWithPrev) {
+                            ctx.beginPath(); ctx.moveTo(sx, ny); ctx.lineTo(sx, syEnd); ctx.stroke()
+                            if (ev.span === 1) {
+                                ctx.beginPath()
+                                ctx.moveTo(sx, syEnd)
+                                ctx.quadraticCurveTo(sx + 6, stemUp ? (syEnd + 5) : (syEnd - 5), sx + 6, stemUp ? (syEnd + 11) : (syEnd - 11))
+                                ctx.stroke()
+                            }
                         }
-
-                        s += span
                     }
                 }
 
-                // Schenkerian Analysis Slurs (Ebcioğlu RC12628 §2.2.2)
+                // Schenkerian Analysis Slurs
                 if (root.showSchenker && backend.state.schenker) {
                     let dSlurs = backend.state.schenker.descantSlurs || []
                     for (let i = 0; i < dSlurs.length; ++i) {
@@ -318,8 +412,8 @@ Rectangle {
                         let isUr = sl.kind === "urlinie"
                         let baseY = trebleTop - 14
                         let arcH = -(isUr ? 44 : 12 + sl.level * 7)
-                        ctx.strokeStyle = isUr ? "#990000" : "#003388"
-                        ctx.lineWidth = isUr ? 1.8 : 1.0
+                        ctx.strokeStyle = isUr ? root.theme.schenkerPrimary : root.theme.schenkerDescant
+                        ctx.lineWidth = isUr ? 1.8 : 1.05
                         ctx.beginPath()
                         ctx.moveTo(x0, baseY)
                         ctx.quadraticCurveTo((x0 + x1) / 2, baseY + arcH, x1, baseY)
@@ -332,8 +426,8 @@ Rectangle {
                         let x1 = leftX + sl.toBeat * beatWidth + 8
                         let baseY = bassTop + 4 * lineGap + 18
                         let arcH = 12 + sl.level * 7
-                        ctx.strokeStyle = (sl.kind === "td" || sl.kind === "dt") ? "#990000" : "#553311"
-                        ctx.lineWidth = (sl.kind === "td" || sl.kind === "dt") ? 1.7 : 1.0
+                        ctx.strokeStyle = (sl.kind === "td" || sl.kind === "dt") ? root.theme.schenkerPrimary : root.theme.schenkerBass
+                        ctx.lineWidth = (sl.kind === "td" || sl.kind === "dt") ? 1.7 : 1.05
                         ctx.beginPath()
                         ctx.moveTo(x0, baseY)
                         ctx.quadraticCurveTo((x0 + x1) / 2, baseY + arcH, x1, baseY)
@@ -344,7 +438,7 @@ Rectangle {
                 // Playhead cursor
                 if (backend.activeSlice >= 0) {
                     let px = leftX + backend.activeSlice * sliceW + 8
-                    ctx.strokeStyle = "#cc0000"
+                    ctx.strokeStyle = root.theme.playheadColor
                     ctx.lineWidth = 2.0
                     ctx.beginPath()
                     ctx.moveTo(px, trebleTop - 48)
@@ -353,50 +447,62 @@ Rectangle {
                 }
             }
 
-            // Classic 1980s Sequencer / Matrix Piano Roll (Light ivory paper + drafting ink blocks)
+            // Classic Sequencer Matrix Roll (Light Parchment or Dark Slate Drafting Grid)
             function drawMatrixRoll(ctx) {
                 let nBeats = root.beatCount()
                 let gridW = width - keyStripWidth
                 let topY = headerHeight
+                let dark = root.theme.useDarkPaper
+                let vc = root.theme.voiceColors
 
-                // 1. Pitch rows + classic ivory/ebony piano keys
+                // 1. Pitch rows + Piano Keyboard
                 for (let m = maxMidi; m >= minMidi; --m) {
                     let y = topY + (maxMidi - m) * rowHeight
                     let black = isBlackKey(m)
                     let isC = ((m % 12) === 0)
-                    let inSopranoBand = (m >= 60 && m <= 81)
+                    let inSop = (m >= 60 && m <= 81)
 
-                    if (black) {
-                        ctx.fillStyle = inSopranoBand ? "#e7e4da" : "#dedbd1"
+                    if (dark) {
+                        ctx.fillStyle = black
+                            ? (inSop ? "#1c2026" : "#15181d")
+                            : (inSop ? "#242931" : "#1d2128")
                     } else {
-                        ctx.fillStyle = inSopranoBand ? "#fcfaf2" : "#f2efe5"
+                        ctx.fillStyle = black
+                            ? (inSop ? "#e6e2d8" : "#ddd9ce")
+                            : (inSop ? "#fcfaf2" : "#f2eee4")
                     }
                     ctx.fillRect(keyStripWidth, y, gridW, rowHeight)
 
-                    ctx.strokeStyle = isC ? "#888888" : "#d0cdc2"
+                    // Hover pitch row tint in Soprano band
+                    if (m === root.hoverMidi && inSop) {
+                        ctx.fillStyle = dark ? "rgba(116, 180, 238, 0.14)" : "rgba(0, 60, 140, 0.08)"
+                        ctx.fillRect(keyStripWidth, y, gridW, rowHeight)
+                    }
+
+                    ctx.strokeStyle = isC ? (dark ? "#464e58" : "#888888") : (dark ? "#2a3038" : "#d0ccc0")
                     ctx.lineWidth = isC ? 1.2 : 0.7
                     ctx.beginPath()
                     ctx.moveTo(keyStripWidth, y + rowHeight)
                     ctx.lineTo(width, y + rowHeight)
                     ctx.stroke()
 
-                    // Piano key
-                    ctx.fillStyle = black ? "#222222" : "#ffffff"
+                    // Tactile Piano Key
+                    ctx.fillStyle = black ? "#202226" : "#f8f7f2"
                     ctx.fillRect(0, y, keyStripWidth - 2, rowHeight)
-                    ctx.strokeStyle = "#777777"
+                    ctx.strokeStyle = "#666666"
                     ctx.lineWidth = 0.7
                     ctx.strokeRect(0, y, keyStripWidth - 2, rowHeight)
 
                     if (isC || m === 69) {
-                        ctx.fillStyle = (m === 60) ? "#990000" : "#111111"
+                        ctx.fillStyle = (m === 60) ? "#aa1111" : "#111111"
                         ctx.font = "bold 9px monospace"
                         ctx.fillText(midiLabel(m), 5, y + rowHeight - 3)
                     }
                 }
 
-                // Soprano editable boundary line at C4
+                // Soprano editable zone line (C4)
                 let c4Y = topY + (maxMidi - 60 + 1) * rowHeight
-                ctx.strokeStyle = "#990000"
+                ctx.strokeStyle = root.theme.schenkerPrimary
                 ctx.setLineDash([4, 3])
                 ctx.beginPath()
                 ctx.moveTo(keyStripWidth, c4Y)
@@ -404,7 +510,7 @@ Rectangle {
                 ctx.stroke()
                 ctx.setLineDash([])
 
-                // 2. Beat grid, barlines, headers, Roman numerals
+                // 2. Beat columns, barlines, Roman numerals
                 let anacrusis = backend.state.anacrusis === true
                 let skel = backend.state.skeleton || []
                 let inputBeats = backend.state.inputBeats || []
@@ -413,53 +519,51 @@ Rectangle {
                     let x = keyStripWidth + b * beatWidth
 
                     if (b === backend.selectedBeat) {
-                        ctx.fillStyle = "rgba(0, 0, 128, 0.09)"
+                        ctx.fillStyle = dark ? "rgba(116, 180, 238, 0.10)" : "rgba(0, 60, 140, 0.08)"
                         ctx.fillRect(x, 0, beatWidth, height)
                     }
 
                     let isBar = anacrusis ? (b === 1 || (b > 1 && (b - 1) % 4 === 0)) : (b % 4 === 0)
-                    ctx.strokeStyle = isBar ? "#444444" : "#b8b4a8"
+                    ctx.strokeStyle = isBar ? (dark ? "#586270" : "#444444") : (dark ? "#2e3540" : "#b8b4a8")
                     ctx.lineWidth = isBar ? 1.4 : 0.8
                     ctx.beginPath()
                     ctx.moveTo(x, topY)
                     ctx.lineTo(x, topY + totalSemis * rowHeight)
                     ctx.stroke()
 
-                    // Mid-beat eighth grid line
-                    ctx.strokeStyle = "#dcd8cc"
+                    ctx.strokeStyle = dark ? "#22272f" : "#dcd8cc"
                     ctx.lineWidth = 0.6
                     ctx.beginPath()
                     ctx.moveTo(x + beatWidth / 2, topY)
                     ctx.lineTo(x + beatWidth / 2, topY + totalSemis * rowHeight)
                     ctx.stroke()
 
-                    // Beat number
-                    ctx.fillStyle = (b === backend.selectedBeat) ? "#000080" : "#333333"
+                    ctx.fillStyle = (b === backend.selectedBeat) ? root.theme.accentText : root.theme.scoreSubInk
                     ctx.font = "bold 10px monospace"
                     ctx.fillText("" + (b + 1), x + 5, 16)
 
                     if (inputBeats[b] && inputBeats[b].fermata) {
-                        ctx.fillStyle = "#990000"
-                        ctx.font = "bold 11px monospace"
+                        ctx.fillStyle = root.theme.schenkerPrimary
+                        ctx.font = "bold 10px monospace"
                         ctx.fillText("[F]", x + beatWidth - 24, 16)
                     }
 
                     let footY = topY + totalSemis * rowHeight + 16
                     if (skel[b]) {
-                        ctx.fillStyle = skel[b].fermata ? "#7a1212" : "#111111"
+                        ctx.fillStyle = skel[b].fermata ? root.theme.schenkerPrimary : root.theme.scoreInk
                         ctx.font = (skel[b].fermata ? "bold " : "") + "11px serif"
                         ctx.fillText(skel[b].roman, x + 4, footY)
-                        ctx.fillStyle = "#666666"
+                        ctx.fillStyle = root.theme.scoreSubInk
                         ctx.font = "9px monospace"
                         ctx.fillText("s=" + skel[b].score, x + 4, footY + 13)
                     }
                 }
 
-                // 3. Solid rectangular note blocks
+                // 3. Note blocks
                 let slices = backend.state.slices || []
                 let sliceW = beatWidth / 2
                 for (let v = 0; v < 4; ++v) {
-                    let col = voiceColors[v]
+                    let col = vc[v]
                     let s = 0
                     while (s < slices.length) {
                         let sl = slices[s]
@@ -476,14 +580,14 @@ Rectangle {
                         let h = rowHeight - 2
 
                         let isOrn = (orn !== "skeletal" && v < 3)
-                        ctx.fillStyle = isOrn ? "#ffffff" : col
+                        ctx.fillStyle = isOrn ? root.theme.matrixPaper : col
                         ctx.fillRect(x, y, w, h)
                         ctx.strokeStyle = col
                         ctx.lineWidth = isOrn ? 1.8 : 1.0
                         ctx.strokeRect(x, y, w, h)
 
                         if (w >= 26) {
-                            ctx.fillStyle = isOrn ? col : "#ffffff"
+                            ctx.fillStyle = isOrn ? col : (dark && v === 3 ? "#111111" : "#ffffff")
                             ctx.font = "bold 9px monospace"
                             ctx.fillText(sl.names[v], x + 3, y + h - 2)
                         }
@@ -492,16 +596,16 @@ Rectangle {
                     }
                 }
 
-                // 4. Schenkerian arcs in header/footer
+                // 4. Schenkerian arcs
                 if (root.showSchenker && backend.state.schenker) {
-                    drawMatrixSlurs(ctx, backend.state.schenker.descantSlurs || [], 38, -1, "#003388")
-                    drawMatrixSlurs(ctx, backend.state.schenker.bassSlurs || [], topY + totalSemis * rowHeight + 42, 1, "#7a1212")
+                    drawMatrixSlurs(ctx, backend.state.schenker.descantSlurs || [], 38, -1, root.theme.schenkerDescant)
+                    drawMatrixSlurs(ctx, backend.state.schenker.bassSlurs || [], topY + totalSemis * rowHeight + 42, 1, root.theme.schenkerBass)
                 }
 
                 // 5. Playhead
                 if (backend.activeSlice >= 0) {
                     let px = keyStripWidth + backend.activeSlice * sliceW + sliceW * 0.5
-                    ctx.strokeStyle = "#cc0000"
+                    ctx.strokeStyle = root.theme.playheadColor
                     ctx.lineWidth = 2.0
                     ctx.beginPath()
                     ctx.moveTo(px, 0)
@@ -517,8 +621,8 @@ Rectangle {
                     let x1 = keyStripWidth + sl.toBeat * beatWidth + beatWidth * 0.3
                     let isUr = sl.kind === "urlinie"
                     let arcH = (isUr ? 18 : 7 + sl.level * 4) * dir
-                    ctx.strokeStyle = isUr ? "#990000" : color
-                    ctx.lineWidth = isUr ? 1.8 : 1.0
+                    ctx.strokeStyle = isUr ? root.theme.schenkerPrimary : color
+                    ctx.lineWidth = isUr ? 1.8 : 1.05
                     ctx.beginPath()
                     ctx.moveTo(x0, baseY)
                     ctx.quadraticCurveTo((x0 + x1) / 2, baseY + arcH, x1, baseY)
@@ -528,12 +632,45 @@ Rectangle {
 
             MouseArea {
                 anchors.fill: parent
+                hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+
+                onPositionChanged: (mouse) => {
+                    let nBeats = root.beatCount()
+                    let originX = root.staffMode ? 96 : keyStripWidth
+                    let b = Math.floor((mouse.x - originX) / beatWidth)
+                    if (b < 0 || b >= nBeats) {
+                        root.hoverBeat = -1; root.hoverMidi = -1; root.hoverInfo = ""
+                        return
+                    }
+                    root.hoverBeat = b
+                    if (!root.staffMode && mouse.y >= headerHeight && mouse.y <= headerHeight + totalSemis * rowHeight) {
+                        let m = maxMidi - Math.floor((mouse.y - headerHeight) / rowHeight)
+                        if (m !== root.hoverMidi) {
+                            root.hoverMidi = m
+                            canvas.requestPaint()
+                        }
+                        let editable = (m >= 60 && m <= 81) ? " (click to set Soprano)" : ""
+                        root.hoverInfo = "Beat #" + (b + 1) + " · Pitch " + midiLabel(m) + editable
+                    } else {
+                        let skel = backend.state.skeleton
+                        let ch = (skel && skel[b]) ? skel[b].roman : ""
+                        root.hoverInfo = "Beat #" + (b + 1) + (ch ? (" · Chord " + ch) : "") + " (click to inspect · R-click: fermata)"
+                    }
+                }
+
+                onExited: {
+                    root.hoverBeat = -1
+                    root.hoverMidi = -1
+                    root.hoverInfo = ""
+                    if (!root.staffMode) canvas.requestPaint()
+                }
+
                 onClicked: (mouse) => {
                     let nBeats = root.beatCount()
                     if (nBeats <= 0) return
 
-                    let originX = root.staffMode ? 86 : keyStripWidth
+                    let originX = root.staffMode ? 96 : keyStripWidth
                     let beatIdx = Math.floor((mouse.x - originX) / beatWidth)
                     if (beatIdx < 0 || beatIdx >= nBeats) return
 

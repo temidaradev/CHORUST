@@ -4,9 +4,10 @@ import QtQuick.Layouts
 
 Dialog {
     id: dlg
+    required property var theme
     modal: true
-    width: 600
-    height: 440
+    width: 620
+    height: 450
     anchors.centerIn: parent
     padding: 0
 
@@ -17,25 +18,27 @@ Dialog {
     }
 
     background: Rectangle {
-        color: "#d4d0c8"
-        border.color: "#404040"
-        Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: "#ffffff" }
-        Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.bottom: parent.bottom; width: 1; color: "#ffffff" }
+        color: theme.windowBg
+        border.color: theme.bevelDeep
+        Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: theme.bevelHi }
+        Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.bottom: parent.bottom; width: 1; color: theme.bevelHi }
     }
 
     contentItem: ColumnLayout {
         spacing: 0
 
-        // Classic navy dialog title bar
         Rectangle {
             Layout.fillWidth: true
-            height: 24
-            color: "#000080"
+            height: 26
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: dlg.theme.titleTop }
+                GradientStop { position: 1.0; color: dlg.theme.titleBot }
+            }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left; anchors.leftMargin: 8
+                anchors.left: parent.left; anchors.leftMargin: 10
                 text: "CHORAL BSL Preprocessor Input (RC 12628 §2.1.2.2)"
-                color: "#ffffff"
+                color: dlg.theme.titleText
                 font.family: "sans-serif"; font.pixelSize: 11; font.bold: true
             }
         }
@@ -49,7 +52,7 @@ Dialog {
             Text {
                 Layout.fillWidth: true
                 text: "Fixed-do solfège syntax: do/re/mi/fa/sol/la/si + optional #/b + octave (e.g. do5, fa#5, sib4), ! for fermata, (a b) for eighth-note pairs, ' for hold."
-                color: "#222222"
+                color: dlg.theme.textMuted
                 font.family: "sans-serif"; font.pixelSize: 11
                 wrapMode: Text.WordWrap
             }
@@ -57,8 +60,9 @@ Dialog {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                color: "#ffffff"
-                border.color: "#404040"
+                color: dlg.theme.inputBg
+                border.color: dlg.theme.inputBorder
+                radius: 2
 
                 ScrollView {
                     anchors.fill: parent
@@ -67,11 +71,11 @@ Dialog {
 
                     TextArea {
                         id: solfegeEdit
-                        color: "#000000"
+                        color: dlg.theme.textPrimary
                         font.family: "monospace"
                         font.pixelSize: 12
                         wrapMode: TextEdit.Wrap
-                        background: Rectangle { color: "#ffffff" }
+                        background: Rectangle { color: dlg.theme.inputBg }
                     }
                 }
             }
@@ -79,7 +83,7 @@ Dialog {
             Text {
                 id: errLabel
                 Layout.fillWidth: true
-                color: "#990000"
+                color: dlg.theme.dangerText
                 font.family: "monospace"; font.pixelSize: 10
                 wrapMode: Text.WordWrap
                 visible: text.length > 0
@@ -90,14 +94,16 @@ Dialog {
                 spacing: 6
                 Item { Layout.fillWidth: true }
                 ClassicButton {
+                    theme: dlg.theme
                     text: "Cancel"
                     minWidth: 74
                     onClicked: dlg.close()
                 }
                 ClassicButton {
+                    theme: dlg.theme
                     text: "Harmonize"
-                    bold: true
-                    minWidth: 86
+                    primary: true
+                    minWidth: 88
                     onClicked: {
                         if (backend.applySolfege(solfegeEdit.text)) {
                             dlg.close()

@@ -2,64 +2,94 @@ import QtQuick
 
 Item {
     id: cb
+    required property var theme
     property string text: ""
     property bool checked: false
-    property color indicatorColor: "#000000"
+    property color swatchColor: "transparent"
 
     signal toggled()
 
-    implicitWidth: 16 + 5 + lbl.implicitWidth + 4
+    implicitWidth: 14 + (swatchColor !== "transparent" ? 10 : 0) + 5 + lbl.implicitWidth + 4
     implicitHeight: 20
 
-    // Classic 13x13 sunken white checkbox
+    // Classic sunken checkbox well (14x14)
     Rectangle {
         id: box
-        width: 13; height: 13
+        width: 14; height: 14
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        color: "#ffffff"
+        radius: 2
+        color: theme.inputBg
+        border.width: 1
+        border.color: ma.containsMouse ? theme.btnHoverRing : theme.inputBorder
 
-        Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: "#404040" }
-        Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.bottom: parent.bottom; width: 1; color: "#404040" }
-        Rectangle { anchors.top: parent.top; anchors.topMargin: 1; anchors.left: parent.left; anchors.leftMargin: 1; anchors.right: parent.right; anchors.rightMargin: 1; height: 1; color: "#808080" }
-        Rectangle { anchors.top: parent.top; anchors.topMargin: 1; anchors.left: parent.left; anchors.leftMargin: 1; anchors.bottom: parent.bottom; anchors.bottomMargin: 1; width: 1; color: "#808080" }
-        Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: "#ffffff" }
-        Rectangle { anchors.top: parent.top; anchors.right: parent.right; anchors.bottom: parent.bottom; width: 1; color: "#ffffff" }
+        // Inner top shadow
+        Rectangle {
+            anchors.top: parent.top; anchors.topMargin: 1
+            anchors.left: parent.left; anchors.leftMargin: 1
+            anchors.right: parent.right; anchors.rightMargin: 1
+            height: 1
+            color: theme.bevelDeep
+            opacity: 0.45
+        }
 
         Canvas {
+            id: checkCanvas
             anchors.fill: parent
             visible: cb.checked
             onPaint: {
                 let ctx = getContext("2d")
                 ctx.reset()
-                ctx.strokeStyle = cb.indicatorColor
-                ctx.lineWidth = 1.8
+                ctx.strokeStyle = (cb.swatchColor !== "transparent") ? cb.swatchColor : cb.theme.accentText
+                ctx.lineWidth = 2.0
+                ctx.lineCap = "square"
                 ctx.beginPath()
-                ctx.moveTo(3, 6.5)
-                ctx.lineTo(5.5, 9.5)
-                ctx.lineTo(10, 3.5)
+                ctx.moveTo(3, 7)
+                ctx.lineTo(5.8, 10.2)
+                ctx.lineTo(10.8, 3.8)
                 ctx.stroke()
             }
             Connections {
                 target: cb
-                function onCheckedChanged() { parent.requestPaint() }
+                function onCheckedChanged() { checkCanvas.requestPaint() }
+                function onSwatchColorChanged() { checkCanvas.requestPaint() }
+            }
+            Connections {
+                target: cb.theme
+                function onCurrentIndexChanged() { checkCanvas.requestPaint() }
+                function onDarkScorePaperChanged() { checkCanvas.requestPaint() }
             }
         }
     }
 
+    // Optional voice color dot/bar
+    Rectangle {
+        id: sw
+        visible: cb.swatchColor !== "transparent"
+        width: 6; height: 10
+        anchors.left: box.right
+        anchors.leftMargin: 4
+        anchors.verticalCenter: parent.verticalCenter
+        color: cb.swatchColor
+        border.width: 1
+        border.color: theme.bevelDeep
+    }
+
     Text {
         id: lbl
-        anchors.left: box.right
-        anchors.leftMargin: 5
+        anchors.left: sw.visible ? sw.right : box.right
+        anchors.leftMargin: 4
         anchors.verticalCenter: parent.verticalCenter
         text: cb.text
-        color: "#000000"
+        color: theme.textPrimary
         font.family: "sans-serif"
         font.pixelSize: 11
     }
 
     MouseArea {
+        id: ma
         anchors.fill: parent
+        hoverEnabled: true
         onClicked: cb.toggled()
     }
 }
