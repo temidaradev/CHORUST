@@ -23,13 +23,13 @@ Faithful to Ebcioğlu's IBM Research Report **RC 12628** (*Report on the CHORAL 
 5. **Time-Slice View**: Eighth-note vertical verification ensuring zero voice crossings, false relations, or parallel 5ths/8ves after ornamentation.
 6. **Schenkerian Analysis View** (`crates/chorust_core/src/schenker.rs`): Bottom-up stack parser for the Descant (Urlinie `3-2-1` / `5-4-3-2-1` / `8-7-…-1`) and Bass (Bassbrechung `I–V–I` & linear progressions), rendered as nested slurs in the GUI.
 
-## Qt6 / QML GUI Features
+## Qt6 / QML GUI Features (KDE 4 Oxygen Dark)
 
-- **Interactive Soprano Melody Editor + 4-Part SATB Score Canvas**: Switch between **Piano Roll** (click Soprano band `C4–A5` to edit notes, right-click to toggle fermatas) and **Grand Staff** notation with live Roman numeral analysis and nested **Schenkerian Slurs**.
-- **Built-In Baroque Audio Playback**: Real-time synthesized 4-part playback via `Qt6::Multimedia` (`Pipe Organ`, `Harpsichord`, `Choir Pad`) with BPM control, SATB voice solo/mute toggles, and synchronized playhead.
-- **Original CHORAL BSL Solfège Editor**: Edit melodies in Ebcioğlu's original fixed-do solfège syntax (`anacrusis`, `tonic`, `fundprog`, `choralno`, `%%`, `do/re/mi/fa/sol/la/si`, `!`, `(a b)`, `'`), preloaded with 5 Bach chorales including RC12628's Chorale No. 33 (*Befiehl du deine Wege*).
-- **Export**: Standard 4-track MIDI (`.mid`), MusicXML 4.0 (`.musicxml`), and 16-bit PCM WAV (`.wav`).
-- **CHORAL 6-Viewpoint Inspector**: Inspect per-beat voicings, active RC12628 heuristics, hard-constraint pruning counts, backtracking statistics, and Schenkerian slurs.
+- **Universal File Import (`Ctrl+O`)**: Drop in **`.flac`, `.mp3`, `.wav`, `.ogg`, `.m4a`, `.opus`, `.mid`, or `.bsl`** — audio files are decoded via `ffmpeg`, pitch-tracked with YIN, auto-key-detected (all 24 major/minor keys), harmonized by CHORAL, and transposed back to the original key.
+- **All 24 Major & Minor Keys + Alternative Solutions (`Alt #`)**: Solves in canonical C major / A minor with automatic pre/post-transposition (`RC 12628 §1.1.6.2.2`) and lets you cycle through distinct backtracking solutions.
+- **Embedded BSL Rule Base (`rules/choral.bsl`)**: Real first-order predicate logic rules (`A2`, `not`, `=>`, `RULE`, `HEURISTIC`) evaluated live alongside the Rust engine and all 10 Bachian clichés (`RC 12628 §1.1.5`).
+- **Engraved Grand Staff & Matrix Roll**: Vector clefs, curly piano brace, beamed eighth notes, nested Schenkerian slurs, interactive Soprano editing, and recessed LCD transport bar.
+- **Stereo Baroque Audio & Export**: True 2-channel stereo SATB spatial mix (`Pipe Organ`, `Harpsichord`, `Choir Pad`) + `.mid`, `.musicxml`, and stereo `.wav` export.
 
 ## Building & Running
 

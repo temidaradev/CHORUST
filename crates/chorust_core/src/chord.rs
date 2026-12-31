@@ -12,10 +12,14 @@ pub enum Degree {
     VII,
     /// Cadential tonic 6/4 treated as its own degree (RC12628 §1.1.6.3.18).
     I64,
+    /// Ascending melodic minor degrees with raised 6th (`IIu`, `IVu`) and natural minor v (`Vd`).
+    IIu,
+    IVu,
+    Vd,
 }
 
 impl Degree {
-    pub const ALL: [Degree; 8] = [
+    pub const ALL: [Degree; 11] = [
         Degree::I,
         Degree::II,
         Degree::III,
@@ -24,16 +28,23 @@ impl Degree {
         Degree::VI,
         Degree::VII,
         Degree::I64,
+        Degree::IIu,
+        Degree::IVu,
+        Degree::Vd,
     ];
+
+    pub fn is_melodic_minor_only(self) -> bool {
+        matches!(self, Degree::IIu | Degree::IVu | Degree::Vd)
+    }
 
     /// Scale step 0..6 of the root in the current key.
     pub fn root_step(self) -> u8 {
         match self {
             Degree::I | Degree::I64 => 0,
-            Degree::II => 1,
+            Degree::II | Degree::IIu => 1,
             Degree::III => 2,
-            Degree::IV => 3,
-            Degree::V => 4,
+            Degree::IV | Degree::IVu => 3,
+            Degree::V | Degree::Vd => 4,
             Degree::VI => 5,
             Degree::VII => 6,
         }
@@ -41,21 +52,22 @@ impl Degree {
 
     pub fn roman(self, mode: Mode, kind: ChordKind, inv: Inversion, picardy: bool) -> String {
         let base = match (mode, self) {
-            (Mode::Major, Degree::I) => "I",
-            (Mode::Major, Degree::I64) => "I",
-            (Mode::Major, Degree::II) => "ii",
+            (Mode::Major, Degree::I | Degree::I64) => "I",
+            (Mode::Major, Degree::II | Degree::IIu) => "ii",
             (Mode::Major, Degree::III) => "iii",
-            (Mode::Major, Degree::IV) => "IV",
-            (Mode::Major, Degree::V) => "V",
+            (Mode::Major, Degree::IV | Degree::IVu) => "IV",
+            (Mode::Major, Degree::V | Degree::Vd) => "V",
             (Mode::Major, Degree::VI) => "vi",
             (Mode::Major, Degree::VII) => "vii°",
             (Mode::Minor, Degree::I) if picardy => "I",
-            (Mode::Minor, Degree::I) => "i",
-            (Mode::Minor, Degree::I64) => "i",
+            (Mode::Minor, Degree::I | Degree::I64) => "i",
             (Mode::Minor, Degree::II) => "ii°",
+            (Mode::Minor, Degree::IIu) => "ii",
             (Mode::Minor, Degree::III) => "III",
             (Mode::Minor, Degree::IV) => "iv",
+            (Mode::Minor, Degree::IVu) => "IV",
             (Mode::Minor, Degree::V) => "V",
+            (Mode::Minor, Degree::Vd) => "v",
             (Mode::Minor, Degree::VI) => "VI",
             (Mode::Minor, Degree::VII) => "vii°",
         };
@@ -213,13 +225,19 @@ impl ChordSpec {
 
         let third = if key.mode == Mode::Minor && self.degree == Degree::V {
             key.leading_tone()
+        } else if key.mode == Mode::Minor && self.degree == Degree::IVu {
+            key.raised_sixth()
         } else if key.mode == Mode::Minor && self.degree == Degree::I && self.picardy {
             spell_interval_above(root, 2, 4) // major 3rd (Picardy third)
         } else {
             key.scale_degree_accidental((step + 2) % 7)
         };
 
-        let fifth = key.scale_degree_accidental((step + 4) % 7);
+        let fifth = if key.mode == Mode::Minor && self.degree == Degree::IIu {
+            key.raised_sixth()
+        } else {
+            key.scale_degree_accidental((step + 4) % 7)
+        };
 
         let seventh = if self.kind == ChordKind::Seventh {
             if key.mode == Mode::Minor && self.degree == Degree::VII {
@@ -320,16 +338,17 @@ pub fn is_valid_same_key_progression(prev: Degree, curr: Degree, mode: Mode) -> 
     match prev {
         Degree::I => true,
         Degree::I64 => curr == Degree::V, // RC12628 §1.1.6.3.18: I6/4 must go to V
-        Degree::II => matches!(curr, Degree::V | Degree::VII | Degree::I64 | Degree::I),
+        Degree::II | Degree::IIu => matches!(curr, Degree::V | Degree::VII | Degree::I64 | Degree::I),
         Degree::III => match mode {
             Mode::Major => matches!(curr, Degree::VI | Degree::IV | Degree::II | Degree::I),
             Mode::Minor => matches!(curr, Degree::VI | Degree::IV | Degree::VII | Degree::I),
         },
-        Degree::IV => matches!(
+        Degree::IV | Degree::IVu => matches!(
             curr,
-            Degree::V | Degree::VII | Degree::II | Degree::I | Degree::I64
+            Degree::V | Degree::VII | Degree::II | Degree::IIu | Degree::I | Degree::I64
         ),
         Degree::V => matches!(curr, Degree::I | Degree::VI | Degree::VII | Degree::IV),
+        Degree::Vd => matches!(curr, Degree::IV | Degree::VI | Degree::I | Degree::II),
         Degree::VI => matches!(
             curr,
             Degree::II | Degree::IV | Degree::V | Degree::III | Degree::VII | Degree::I
@@ -337,6 +356,33 @@ pub fn is_valid_same_key_progression(prev: Degree, curr: Degree, mode: Mode) -> 
         Degree::VII => matches!(curr, Degree::I | Degree::III | Degree::V),
     }
 }
+
+/// Declarative BSL-style table of Ebcioğlu's 10 Bachian Clichés (RC12628 §1.1.5, pp. 255–258).
+/// Matches 3-beat soprano scale-degree patterns (0=tonic..6=leading) to characteristic Bach progressions.
+#[derive(Debug, Clone, Copy)]
+pub struct BachCliche {
+    pub id: u8,
+    pub name: &'static str,
+    pub is_cadence: bool,
+    pub sop_degrees: [u8; 3],
+    pub chords: [(Degree, Inversion); 3],
+    pub force_suspension_at_step2: bool,
+}
+
+pub const BACH_CLICHES: [BachCliche; 10] = [
+    // Cadence clichés #1–#8 (RC12628 §1.1.5)
+    BachCliche { id: 1, name: "Cliche #1: ii6-V-I (3-2-1)", is_cadence: true, sop_degrees: [2, 1, 0], chords: [(Degree::II, Inversion::First), (Degree::V, Inversion::Root), (Degree::I, Inversion::Root)], force_suspension_at_step2: false },
+    BachCliche { id: 2, name: "Cliche #2: I6/4-V-I (3-2-1)", is_cadence: true, sop_degrees: [2, 1, 0], chords: [(Degree::I64, Inversion::Second), (Degree::V, Inversion::Root), (Degree::I, Inversion::Root)], force_suspension_at_step2: false },
+    BachCliche { id: 3, name: "Cliche #3: IV-V-I (1-7-1)", is_cadence: true, sop_degrees: [0, 6, 0], chords: [(Degree::IV, Inversion::Root), (Degree::V, Inversion::Root), (Degree::I, Inversion::Root)], force_suspension_at_step2: true },
+    BachCliche { id: 4, name: "Cliche #4: ii6-V-I (2-2-1)", is_cadence: true, sop_degrees: [1, 1, 0], chords: [(Degree::II, Inversion::First), (Degree::V, Inversion::Root), (Degree::I, Inversion::Root)], force_suspension_at_step2: true },
+    BachCliche { id: 5, name: "Cliche #5: IV6-V-I (6-7-1)", is_cadence: true, sop_degrees: [5, 6, 0], chords: [(Degree::IV, Inversion::First), (Degree::V, Inversion::Root), (Degree::I, Inversion::Root)], force_suspension_at_step2: false },
+    BachCliche { id: 6, name: "Cliche #6: IV-V-vi deceptive (1-7-1)", is_cadence: true, sop_degrees: [0, 6, 0], chords: [(Degree::IV, Inversion::Root), (Degree::V, Inversion::Root), (Degree::VI, Inversion::Root)], force_suspension_at_step2: false },
+    BachCliche { id: 7, name: "Cliche #7: ii6-I6/4-V half (6-5-5)", is_cadence: true, sop_degrees: [5, 4, 4], chords: [(Degree::II, Inversion::First), (Degree::I64, Inversion::Second), (Degree::V, Inversion::Root)], force_suspension_at_step2: false },
+    BachCliche { id: 8, name: "Cliche #8: iv6-V Phrygian half (6-5-5)", is_cadence: true, sop_degrees: [5, 4, 4], chords: [(Degree::IV, Inversion::First), (Degree::V, Inversion::Root), (Degree::V, Inversion::Root)], force_suspension_at_step2: true },
+    // Mid-phrase clichés #9–#10 (RC12628 §1.1.5 p. 257)
+    BachCliche { id: 9, name: "Cliche #9: IV-V6-I (6-7-1 mid)", is_cadence: false, sop_degrees: [5, 6, 0], chords: [(Degree::IV, Inversion::Root), (Degree::V, Inversion::First), (Degree::I, Inversion::Root)], force_suspension_at_step2: false },
+    BachCliche { id: 10, name: "Cliche #10: I-vii°6-I6 passing (1-2-3)", is_cadence: false, sop_degrees: [0, 1, 2], chords: [(Degree::I, Inversion::Root), (Degree::VII, Inversion::First), (Degree::I, Inversion::First)], force_suspension_at_step2: false },
+];
 
 /// Check whether a `(prev, curr)` pair forms a valid CHORAL cadence (RC12628 §1.1.6.1).
 /// Valid cadences: V-I, VII6-I, I-V, II-V, IV-V, V-VI (V in root pos), IV-I (plagal when sop 6->5 in major).

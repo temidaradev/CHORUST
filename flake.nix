@@ -24,6 +24,7 @@
           pkgs.cmake
           pkgs.ninja
           pkgs.pkg-config
+          pkgs.ffmpeg
           pkgs.qt6.qtbase
           pkgs.qt6.qtdeclarative
           pkgs.qt6.qtmultimedia

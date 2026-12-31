@@ -1,12 +1,13 @@
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
+use std::path::Path;
 use std::ptr;
 
 use chorust_core::{
-    builtin_presets, encode_wav, export_midi, export_musicxml, harmonize, parse_choral_solfege,
-    synthesize_pcm, Accidental, ChoralConfig, ChoraleInput, FundamentalProgression,
-    HarmonizedChorale, InstrumentTimbre, Key, Mode, Pitch, SkeletonConfig, SopranoBeat,
-    SopranoStateHint,
+    builtin_presets, encode_wav, export_midi, export_musicxml, harmonize, import_any_file,
+    parse_choral_solfege, synthesize_pcm, Accidental, ChoralConfig, ChoraleInput,
+    FundamentalProgression, HarmonizedChorale, InstrumentTimbre, Key, Mode, Pitch, SkeletonConfig,
+    SopranoBeat, SopranoStateHint,
 };
 
 pub struct ChorustEngine {
@@ -120,6 +121,66 @@ pub unsafe extern "C" fn chorust_load_preset(
     } else {
         -1
     }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn chorust_import_file(
+    engine: *mut ChorustEngine,
+    file_path: *const c_char,
+    out_err: *mut *mut c_char,
+) -> i32 {
+    if engine.is_null() || file_path.is_null() {
+        write_err(out_err, "null pointer passed to chorust_import_file");
+        return -1;
+    }
+    let path_str = match CStr::from_ptr(file_path).to_str() {
+        Ok(s) => s,
+        Err(e) => {
+            write_err(out_err, &format!("invalid UTF-8 path: {e}"));
+            return -1;
+        }
+    };
+    match import_any_file(Path::new(path_str)) {
+        Ok(parsed) => {
+            let eng = &mut *engine;
+            eng.input = parsed;
+            eng.harmonized = None;
+            0
+        }
+        Err(e) => {
+            write_err(out_err, &e);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn chorust_set_key(
+    engine: *mut ChorustEngine,
+    tonic_pc: i32,
+    is_minor: i32,
+) -> i32 {
+    if engine.is_null() {
+        return -1;
+    }
+    let eng = &mut *engine;
+    let mode = if is_minor != 0 { Mode::Minor } else { Mode::Major };
+    let new_key = Key::from_pc_mode(tonic_pc.rem_euclid(12) as u8, mode);
+    let old_pc = eng.input.key.tonic_pc() as i16;
+    let mut diff = (new_key.tonic_pc() as i16 - old_pc).rem_euclid(12);
+    if diff > 6 {
+        diff -= 12;
+    }
+    let flats = new_key.prefers_flats();
+    if diff != 0 {
+        for b in &mut eng.input.beats {
+            b.strong = b.strong.transpose(diff, flats);
+            b.weak = b.weak.map(|w| w.transpose(diff, flats));
+        }
+    }
+    eng.input.key = new_key;
+    eng.input.tonic_pitch = Pitch::from_midi(60 + new_key.tonic_pc() as i16, flats);
+    0
 }
 
 #[no_mangle]
@@ -324,6 +385,7 @@ pub unsafe extern "C" fn chorust_harmonize(
     allow_modulations: i32,
     allow_sevenths: i32,
     allow_picardy: i32,
+    solution_index: usize,
     out_err: *mut *mut c_char,
 ) -> i32 {
     if engine.is_null() {
@@ -336,6 +398,7 @@ pub unsafe extern "C" fn chorust_harmonize(
             allow_modulations: allow_modulations != 0,
             allow_sevenths: allow_sevenths != 0,
             allow_picardy_third: allow_picardy != 0,
+            solution_index,
             ..SkeletonConfig::default()
         },
         enable_fill_in: enable_fill_in != 0,
@@ -364,6 +427,7 @@ pub unsafe extern "C" fn chorust_state_json(engine: *const ChorustEngine) -> *mu
     out.push_str(&format!("\"title\":{},", json_escape(&eng.input.title)));
     out.push_str(&format!("\"choralNo\":{},", eng.input.choral_no));
     out.push_str(&format!("\"key\":{},", json_escape(&eng.input.key.label())));
+    out.push_str(&format!("\"tonicPc\":{},", eng.input.key.tonic_pc()));
     out.push_str(&format!(
         "\"isMinor\":{},",
         eng.input.key.mode == Mode::Minor

@@ -152,11 +152,39 @@ void ChoralBackend::loadPreset(int index) {
     stop();
     if (chorust_load_preset(m_engine, static_cast<size_t>(index)) == 0) {
         m_currentPreset = index;
+        m_solutionIndex = 0;
         m_selectedBeat = 0;
         emit currentPresetChanged();
+        emit solutionIndexChanged();
         emit selectedBeatChanged();
         harmonize();
     }
+}
+
+bool ChoralBackend::importFile(const QUrl& fileUrl) {
+    stop();
+    const QString path = urlToLocalPath(fileUrl);
+    const QByteArray utf8 = path.toUtf8();
+    char* err = nullptr;
+    const int32_t rc = chorust_import_file(m_engine, utf8.constData(), &err);
+    if (rc != 0) {
+        const QString msg = err ? QString::fromUtf8(err) : QString("Import failed");
+        if (err) chorust_string_free(err);
+        setStatus("Import error: " + msg);
+        return false;
+    }
+    m_solutionIndex = 0;
+    m_selectedBeat = 0;
+    emit solutionIndexChanged();
+    emit selectedBeatChanged();
+    harmonize();
+    return true;
+}
+
+void ChoralBackend::nextSolution() {
+    m_solutionIndex = (m_solutionIndex + 1) % 12;
+    emit solutionIndexChanged();
+    harmonize();
 }
 
 void ChoralBackend::harmonize() {
@@ -168,6 +196,7 @@ void ChoralBackend::harmonize() {
         m_modulationsEnabled ? 1 : 0,
         m_seventhsEnabled ? 1 : 0,
         m_picardyEnabled ? 1 : 0,
+        static_cast<size_t>(m_solutionIndex),
         &err
     );
     refreshState();
@@ -227,10 +256,17 @@ void ChoralBackend::newCustomMelody(bool isMinor) {
     }
 }
 
-void ChoralBackend::setMode(bool isMinor) {
-    if (chorust_set_mode(m_engine, isMinor ? 1 : 0) == 0) {
+void ChoralBackend::setKey(int tonicPc, bool isMinor) {
+    if (chorust_set_key(m_engine, tonicPc, isMinor ? 1 : 0) == 0) {
+        m_solutionIndex = 0;
+        emit solutionIndexChanged();
         harmonize();
     }
+}
+
+void ChoralBackend::setMode(bool isMinor) {
+    const int pc = m_state.value("tonicPc").toInt();
+    setKey(pc, isMinor);
 }
 
 void ChoralBackend::setAnacrusis(bool on) {

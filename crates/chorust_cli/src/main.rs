@@ -1,26 +1,28 @@
 use std::env;
 use std::fs;
+use std::path::Path;
 use std::process;
 
 use chorust_core::{
-    builtin_presets, encode_wav, export_midi, export_musicxml, harmonize, parse_choral_solfege,
+    builtin_presets, encode_wav, export_midi, export_musicxml, harmonize, import_any_file,
     synthesize_pcm, ChoralConfig, InstrumentTimbre,
 };
 
 fn print_usage() {
-    eprintln!("CHORUST — Clean-room Rust implementation of Kemal Ebcioğlu's CHORAL expert system");
+    eprintln!("CHORUST — Clean-room Rust implementation of Dr. Kemal Ebcioğlu's CHORAL");
     eprintln!();
     eprintln!("Usage:");
-    eprintln!("  chorust --list                         List built-in Bach chorale presets");
-    eprintln!("  chorust --preset <N> [options]         Harmonize preset N (0-based)");
-    eprintln!("  chorust --input <file.bsl> [options]   Harmonize a CHORAL solfege file");
+    eprintln!("  chorust --list                           List built-in Bach chorale presets");
+    eprintln!("  chorust --preset <N> [options]           Harmonize preset N (0-based)");
+    eprintln!("  chorust --input <file> [options]         Harmonize .flac/.mp3/.wav/.ogg/.m4a/.mid/.bsl");
     eprintln!();
     eprintln!("Options:");
-    eprintln!("  --midi <out.mid>                       Export 4-part Standard MIDI File");
-    eprintln!("  --musicxml <out.musicxml>              Export MusicXML 4.0 score");
-    eprintln!("  --wav <out.wav>                        Synthesize 4-part pipe organ WAV");
-    eprintln!("  --bpm <tempo>                          Tempo in BPM (default: 80)");
-    eprintln!("  --no-fillin                            Disable eighth-note fill-in ornaments");
+    eprintln!("  --midi <out.mid>                         Export 4-part Standard MIDI File");
+    eprintln!("  --musicxml <out.musicxml>                Export MusicXML 4.0 score");
+    eprintln!("  --wav <out.wav>                          Synthesize 4-part stereo pipe organ WAV");
+    eprintln!("  --bpm <tempo>                            Tempo in BPM (default: 80)");
+    eprintln!("  --alt <N>                                Pick Nth alternative Bach harmonization");
+    eprintln!("  --no-fillin                              Disable eighth-note fill-in ornaments");
 }
 
 fn main() {
@@ -51,6 +53,7 @@ fn main() {
     let mut wav_out: Option<String> = None;
     let mut bpm: u32 = 80;
     let mut enable_fill_in = true;
+    let mut alt_index: usize = 0;
 
     let mut i = 0;
     while i < args.len() {
@@ -59,7 +62,7 @@ fn main() {
                 i += 1;
                 preset_idx = args.get(i).and_then(|s| s.parse().ok());
             }
-            "--input" => {
+            "--input" | "--import" => {
                 i += 1;
                 input_path = args.get(i).cloned();
             }
@@ -81,6 +84,12 @@ fn main() {
                     bpm = v;
                 }
             }
+            "--alt" => {
+                i += 1;
+                if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) {
+                    alt_index = v;
+                }
+            }
             "--no-fillin" => {
                 enable_fill_in = false;
             }
@@ -93,12 +102,8 @@ fn main() {
     }
 
     let chorale = if let Some(path) = input_path {
-        let text = fs::read_to_string(&path).unwrap_or_else(|e| {
-            eprintln!("Failed to read {path}: {e}");
-            process::exit(1);
-        });
-        parse_choral_solfege(&text).unwrap_or_else(|e| {
-            eprintln!("Failed to parse CHORAL solfege: {e}");
+        import_any_file(Path::new(&path)).unwrap_or_else(|e| {
+            eprintln!("Failed to import {path}: {e}");
             process::exit(1);
         })
     } else {
@@ -111,6 +116,7 @@ fn main() {
 
     let mut cfg = ChoralConfig::default();
     cfg.enable_fill_in = enable_fill_in;
+    cfg.skeleton.solution_index = alt_index;
 
     let result = harmonize(&chorale, &cfg).unwrap_or_else(|e| {
         eprintln!("Harmonization error: {e}");

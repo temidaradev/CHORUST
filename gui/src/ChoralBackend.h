@@ -21,6 +21,7 @@ class ChoralBackend : public QObject {
     Q_PROPERTY(QVariantList presets READ presets CONSTANT)
     Q_PROPERTY(QVariantMap state READ state NOTIFY stateChanged)
     Q_PROPERTY(int currentPreset READ currentPreset NOTIFY currentPresetChanged)
+    Q_PROPERTY(int solutionIndex READ solutionIndex NOTIFY solutionIndexChanged)
     Q_PROPERTY(bool playing READ playing NOTIFY playingChanged)
     Q_PROPERTY(int activeSlice READ activeSlice NOTIFY activeSliceChanged)
     Q_PROPERTY(int selectedBeat READ selectedBeat WRITE setSelectedBeat NOTIFY selectedBeatChanged)
@@ -43,6 +44,7 @@ public:
     QVariantList presets() const { return m_presets; }
     QVariantMap state() const { return m_state; }
     int currentPreset() const { return m_currentPreset; }
+    int solutionIndex() const { return m_solutionIndex; }
     bool playing() const { return m_playing; }
     int activeSlice() const { return m_activeSlice; }
     int selectedBeat() const { return m_selectedBeat; }
@@ -71,12 +73,15 @@ public:
     void setPicardyEnabled(bool on);
 
     Q_INVOKABLE void loadPreset(int index);
+    Q_INVOKABLE bool importFile(const QUrl& fileUrl);
     Q_INVOKABLE void harmonize();
+    Q_INVOKABLE void nextSolution();
     Q_INVOKABLE void setBeatPitch(int beatIndex, int midiPitch);
     Q_INVOKABLE void toggleBeatFermata(int beatIndex);
     Q_INVOKABLE void appendBeat(int midiPitch);
     Q_INVOKABLE void removeLastBeat();
     Q_INVOKABLE void newCustomMelody(bool isMinor);
+    Q_INVOKABLE void setKey(int tonicPc, bool isMinor);
     Q_INVOKABLE void setMode(bool isMinor);
     Q_INVOKABLE void setAnacrusis(bool on);
     Q_INVOKABLE void setFundProg(int idx);
@@ -94,6 +99,7 @@ public:
 signals:
     void stateChanged();
     void currentPresetChanged();
+    void solutionIndexChanged();
     void playingChanged();
     void activeSliceChanged();
     void selectedBeatChanged();
@@ -115,6 +121,7 @@ private:
     QVariantList m_presets;
     QVariantMap m_state;
     int m_currentPreset = 0;
+    int m_solutionIndex = 0;
     int m_selectedBeat = 0;
 
     bool m_playing = false;

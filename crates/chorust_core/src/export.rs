@@ -204,8 +204,9 @@ pub fn export_musicxml(chorale: &HarmonizedChorale) -> String {
                 implicit
             ));
             if m_num == 0 {
+                let fifths = chorale.input.key.fifths();
                 xml.push_str(&format!(
-                    "      <attributes>\n        <divisions>2</divisions>\n        <key><fifths>0</fifths><mode>{mode_str}</mode></key>\n        <time><beats>4</beats><beat-type>4</beat-type></time>\n        <clef><sign>{clef_sign}</sign><line>{clef_line}</line></clef>\n      </attributes>\n"
+                    "      <attributes>\n        <divisions>2</divisions>\n        <key><fifths>{fifths}</fifths><mode>{mode_str}</mode></key>\n        <time><beats>4</beats><beat-type>4</beat-type></time>\n        <clef><sign>{clef_sign}</sign><line>{clef_line}</line></clef>\n      </attributes>\n"
                 ));
             }
 

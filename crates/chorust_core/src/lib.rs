@@ -1,6 +1,8 @@
+pub mod bsl;
 pub mod chord;
 pub mod export;
 pub mod fillin;
+pub mod import;
 pub mod notation;
 pub mod pitch;
 pub mod schenker;
@@ -8,9 +10,12 @@ pub mod skeleton;
 pub mod solver;
 pub mod synth;
 
-pub use chord::{ChordKind, ChordQuality, ChordSpec, Degree, Inversion, SkeletalChord};
+pub use bsl::{BslProgram, DEFAULT_BSL_RULES};
+
+pub use chord::{ChordKind, ChordQuality, ChordSpec, Degree, Inversion, SkeletalChord, BACH_CLICHES};
 pub use export::{export_midi, export_musicxml};
 pub use fillin::{FillInResult, FillInState, MelodicNote, OrnamentKind, TimeSlice};
+pub use import::{import_any_file, import_midi_bytes};
 pub use notation::{
     builtin_presets, parse_choral_solfege, parse_solfege_note, ChoraleInput,
     FundamentalProgression, SopranoBeat, SopranoStateHint,
@@ -98,5 +103,25 @@ mod tests {
         let text = presets[0].to_choral_solfege();
         let reparsed = parse_choral_solfege(&text).expect("roundtrip parse failed");
         assert_eq!(reparsed.beats.len(), presets[0].beats.len());
+    }
+
+    #[test]
+    fn transpose_24_keys_and_midi_import_work() {
+        let mut preset = builtin_presets()[2].clone();
+        // Transpose C major chorale to D major (+2 semitones) and harmonize
+        let shift = 2i16;
+        preset.key = Key::from_pc_mode(2, Mode::Major);
+        preset.tonic_pitch = preset.tonic_pitch.transpose(shift, false);
+        for b in &mut preset.beats {
+            b.strong = b.strong.transpose(shift, false);
+        }
+        let res = harmonize(&preset, &ChoralConfig::default()).expect("D major harmonization failed");
+        assert_eq!(res.skeleton.last().unwrap().spec.key, Key::from_pc_mode(2, Mode::Major));
+
+        // Round-trip via MIDI export -> MIDI import -> CHORAL re-harmonization!
+        let midi = export_midi(&res, 84);
+        let imported = import_midi_bytes(&midi, "Roundtrip").expect("MIDI import failed");
+        let reharm = harmonize(&imported, &ChoralConfig::default()).expect("re-harmonize imported MIDI failed");
+        assert!(!reharm.skeleton.is_empty());
     }
 }

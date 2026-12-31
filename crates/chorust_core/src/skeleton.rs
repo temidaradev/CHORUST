@@ -1,9 +1,16 @@
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
+use crate::bsl::{BslContext, BslProgram};
 use crate::chord::{
     is_valid_cadence, is_valid_same_key_progression, ChordKind, ChordSpec, ChordTones, Degree,
-    Inversion, SkeletalChord,
+    Inversion, SkeletalChord, BACH_CLICHES,
 };
+
+fn bsl_program() -> &'static BslProgram {
+    static PROG: OnceLock<BslProgram> = OnceLock::new();
+    PROG.get_or_init(BslProgram::default_program)
+}
 use crate::notation::ChoraleInput;
 use crate::pitch::{Key, Mode, Pitch, Voice};
 
@@ -20,6 +27,8 @@ pub struct SkeletonConfig {
     pub allow_modulations: bool,
     /// Allow seventh chords (V7, ii7, vii°7, etc.).
     pub allow_sevenths: bool,
+    /// Zero-based index of distinct backtracking solution to return (0 = top heuristic solution).
+    pub solution_index: usize,
 }
 
 impl Default for SkeletonConfig {
@@ -30,6 +39,7 @@ impl Default for SkeletonConfig {
             allow_picardy_third: true,
             allow_modulations: true,
             allow_sevenths: true,
+            solution_index: 0,
         }
     }
 }
@@ -130,6 +140,7 @@ pub fn solve_chord_skeleton(
     // Strict pass first (full RC12628 rules)
     let mut stats = SkeletonStats::default();
     let mut path: Vec<SkeletalChord> = Vec::with_capacity(input.beats.len());
+    let mut solutions_seen = 0usize;
     if backtrack_skeleton(
         0,
         input,
@@ -137,6 +148,7 @@ pub fn solve_chord_skeleton(
         &keys,
         config,
         false,
+        &mut solutions_seen,
         &mut path,
         &mut stats,
     ) {
@@ -146,6 +158,7 @@ pub fn solve_chord_skeleton(
     // Relaxed fallback pass (still keeps strict parallel 5ths/8ves, ranges, no crossings, chord membership)
     stats.used_relaxed_pass = true;
     path.clear();
+    solutions_seen = 0;
     let prev_nodes = stats.nodes_explored;
     let mut relaxed_config = config.clone();
     relaxed_config.max_nodes = prev_nodes + config.max_nodes;
@@ -158,6 +171,7 @@ pub fn solve_chord_skeleton(
         &keys,
         &relaxed_config,
         true,
+        &mut solutions_seen,
         &mut path,
         &mut stats,
     ) {
@@ -178,11 +192,16 @@ fn backtrack_skeleton(
     keys: &[Key],
     config: &SkeletonConfig,
     relaxed: bool,
+    solutions_seen: &mut usize,
     path: &mut Vec<SkeletalChord>,
     stats: &mut SkeletonStats,
 ) -> bool {
     if beat == input.beats.len() {
-        return true;
+        if *solutions_seen >= config.solution_index {
+            return true;
+        }
+        *solutions_seen += 1;
+        return false;
     }
     if stats.nodes_explored >= config.max_nodes {
         return false;
@@ -197,7 +216,7 @@ fn backtrack_skeleton(
     for cand in candidates {
         stats.nodes_explored += 1;
         path.push(cand);
-        if backtrack_skeleton(beat + 1, input, info, keys, config, relaxed, path, stats) {
+        if backtrack_skeleton(beat + 1, input, info, keys, config, relaxed, solutions_seen, path, stats) {
             return true;
         }
         path.pop();
@@ -246,6 +265,9 @@ fn generate_beat_candidates(
         }
 
         for &degree in &Degree::ALL {
+            if degree.is_melodic_minor_only() && key.mode != Mode::Minor {
+                continue;
+            }
             if degree == Degree::I64 && !(beats_to_ferm == 2 && is_strong) {
                 continue;
             }
@@ -399,7 +421,26 @@ fn generate_beat_candidates(
                         continue;
                     }
 
-                    let (score, applied) = score_candidate(beat, spec, tones, pitches, input, info, path);
+                    // Evaluate embedded rules/choral.bsl first-order logic predicates & heuristics
+                    let bsl_ctx = BslContext {
+                        prev_pitches: prev.map(|p| p.pitches),
+                        curr_pitches: pitches,
+                        prev_spec: prev.map(|p| p.spec),
+                        curr_spec: spec,
+                        home_key: input.key,
+                        is_fermata,
+                        is_phrase_start,
+                    };
+                    if let Err(rule_name) = bsl_program().check_rules(&bsl_ctx) {
+                        stats.reject(rule_name);
+                        continue;
+                    }
+
+                    let (mut score, mut applied) =
+                        score_candidate(beat, spec, tones, pitches, input, info, path);
+                    let (bsl_delta, bsl_notes) = bsl_program().score_heuristics(&bsl_ctx);
+                    score += bsl_delta;
+                    applied.extend(bsl_notes);
                     out.push(SkeletalChord {
                         beat,
                         spec,
@@ -542,7 +583,7 @@ fn check_spec_transition(
 
     // Cadence table check on fermata beat (RC12628 §1.1.6.1)
     if is_fermata {
-        if !is_valid_cadence(
+        let cadence_ok = is_valid_cadence(
             prev.spec,
             spec,
             prev.pitches[3],
@@ -550,7 +591,8 @@ fn check_spec_transition(
             is_final_phrase,
             is_penultimate_phrase,
             input.key,
-        ) {
+        );
+        if !cadence_ok && !(relaxed && !is_final_phrase && spec.kind == ChordKind::Triad && spec.inversion == Inversion::Root) {
             stats.reject("C11.cadence_table");
             return false;
         }
@@ -573,8 +615,10 @@ fn check_spec_transition(
             }
         } else {
             // Modulation rules (RC12628 §1.1.6.3.19)
-            if prev.spec.degree == Degree::I64 {
-                stats.reject("C08.I64_must_resolve_to_V");
+            if prev.spec.degree == Degree::I64
+                || matches!(prev.spec.degree, Degree::IIu | Degree::IVu)
+            {
+                stats.reject("C08.no_mod_after_I64_or_melminor");
                 return false;
             }
             // Entering a new key should happen via pivot/predominant or dominant (V, VII, I, IV, II, VI)
@@ -707,6 +751,31 @@ fn check_voicing_constraints(
         }
     }
 
+    // RC12628 §1.1.6.3.1: Raised 6th cannot be doubled in melodic-minor IIu / IVu
+    if matches!(spec.degree, Degree::IIu | Degree::IVu) {
+        let r6 = spec.key.raised_sixth();
+        if pitches.iter().filter(|p| (p.letter(), p.accidental) == r6).count() > 1 {
+            stats.reject("C06.doubled_raised_sixth");
+            return false;
+        }
+    }
+
+    // RC12628 §1.1.6.2.1: Melodic span of each voice B/T/A cannot exceed a 13th (12 diatonic steps)
+    if !relaxed && !path.is_empty() {
+        for v in 0..3 {
+            let mut lo = pitches[v].diatonic;
+            let mut hi = pitches[v].diatonic;
+            for c in path {
+                lo = lo.min(c.pitches[v].diatonic);
+                hi = hi.max(c.pitches[v].diatonic);
+            }
+            if hi - lo > 12 {
+                stats.reject("C01.melodic_span_13th");
+                return false;
+            }
+        }
+    }
+
     let Some(prev) = path.last() else {
         return true;
     };
@@ -743,6 +812,38 @@ fn check_voicing_constraints(
                     stats.reject("C13.three_note_span");
                     return false;
                 }
+            }
+        }
+        // RC12628 §1.1.6.2.8: No 9th spanned across 4 skeletal notes or 10th across 5 within a phrase
+        if !is_phrase_start && !relaxed {
+            if path.len() >= 3
+                && !path[path.len() - 1].is_phrase_start
+                && !path[path.len() - 2].is_phrase_start
+                && path[path.len() - 3].pitches[v].generic_interval(p1) >= 8
+            {
+                stats.reject("C13.four_note_ninth");
+                return false;
+            }
+            if path.len() >= 4
+                && !path[path.len() - 1].is_phrase_start
+                && !path[path.len() - 2].is_phrase_start
+                && !path[path.len() - 3].is_phrase_start
+                && path[path.len() - 4].pitches[v].generic_interval(p1) >= 9
+            {
+                stats.reject("C13.five_note_tenth");
+                return false;
+            }
+        }
+        // RC12628 §1.1.6.2.6: Leading note in V-I / VII-I cannot skip up > 4th or down > 3rd
+        if !is_phrase_start
+            && matches!(prev.spec.degree, Degree::V | Degree::VII)
+            && spec.root_letter_acc() == prev.spec.key.scale_degree_accidental(0)
+            && prev.spec.key.is_leading_tone(p0)
+        {
+            let d = p0.diatonic_diff(p1);
+            if d > 3 || d < -2 {
+                stats.reject("C06.leading_tone_skip");
+                return false;
             }
         }
         // Diminished 5th/4th must resolve by step in opposite direction
@@ -827,6 +928,71 @@ fn check_voicing_constraints(
                     let allowed = same_chord || (is_fermata && b0.generic_interval(b1) <= 1);
                     if !allowed {
                         stats.reject("C05.exposed_outer_fifth");
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+
+    // Check soprano weak eighth-note (passing note) on previous beat against lower voices -> current chord
+    if let Some(sop_weak) = input.beats[beat - 1].weak {
+        if !is_phrase_start {
+            let db = sop_weak.semitone_diff(pitches[3]);
+            for v in 0..3 {
+                let da = prev.pitches[v].semitone_diff(pitches[v]);
+                if da == 0 && db == 0 {
+                    continue;
+                }
+                if prev.pitches[v].is_perfect_fifth(sop_weak) && pitches[v].is_perfect_fifth(pitches[3]) {
+                    stats.reject("C04.soprano_eighth_parallel_5th");
+                    return false;
+                }
+                if prev.pitches[v].is_perfect_octave_or_unison(sop_weak)
+                    && pitches[v].is_perfect_octave_or_unison(pitches[3])
+                {
+                    stats.reject("C04.soprano_eighth_parallel_8ve");
+                    return false;
+                }
+            }
+        }
+    }
+
+    // RC12628 §1.1.6.3.3: 5ths/8ves separated by one intervening chord sharing a root with a neighbor
+    if !is_phrase_start && path.len() >= 2 && !relaxed {
+        let prev2 = &path[path.len() - 2];
+        if !prev.is_fermata
+            && (prev.spec.root_letter_acc() == prev2.spec.root_letter_acc()
+                || prev.spec.root_letter_acc() == spec.root_letter_acc())
+        {
+            for v1 in 0..4 {
+                for v2 in (v1 + 1)..4 {
+                    if prev2.pitches[v1] != pitches[v1] && prev2.pitches[v2] != pitches[v2] {
+                        if (prev2.pitches[v1].is_perfect_fifth(prev2.pitches[v2])
+                            && pitches[v1].is_perfect_fifth(pitches[v2]))
+                            || (prev2.pitches[v1].is_perfect_octave_or_unison(prev2.pitches[v2])
+                                && pitches[v1].is_perfect_octave_or_unison(pitches[v2]))
+                        {
+                            stats.reject("C04.separated_5th_or_8ve");
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // RC12628 §1.1.6.3.10: 7-8 error (root of 7th chord cannot move down 3rd / up 6th to 7th's resolution)
+    if let Some(prev_sev) = prev.spec.tones().seventh {
+        if !is_phrase_start && !relaxed {
+            let res_letter = (prev_sev.0 + 6) % 7;
+            for v in 0..4 {
+                if (prev.pitches[v].letter(), prev.pitches[v].accidental) == prev.spec.root_letter_acc()
+                    && pitches[v].letter() == res_letter
+                {
+                    let d = prev.pitches[v].diatonic_diff(pitches[v]);
+                    if d == -2 || d == 5 {
+                        stats.reject("C07.seven_to_eight_error");
                         return false;
                     }
                 }
@@ -988,6 +1154,29 @@ fn score_candidate(
         notes.push("H1.1.7.1 Penultimate deceptive cadence (V-VI)".into());
     }
 
+    // 1.1.7.2 Desirability of Bachian Clichés (RC12628 §1.1.5 — 10 cadence & mid-phrase templates)
+    if path.len() >= 2 {
+        let p2 = &path[path.len() - 2];
+        let p1 = &path[path.len() - 1];
+        if p2.spec.key == spec.key && p1.spec.key == spec.key {
+            let s0 = spec.key.degree_of_letter(p2.pitches[3].letter());
+            let s1 = spec.key.degree_of_letter(p1.pitches[3].letter());
+            let s2 = spec.key.degree_of_letter(pitches[3].letter());
+            for cl in &BACH_CLICHES {
+                if cl.is_cadence == is_fermata
+                    && cl.sop_degrees == [s0, s1, s2]
+                    && cl.chords[0] == (p2.spec.degree, p2.spec.inversion)
+                    && cl.chords[1] == (p1.spec.degree, p1.spec.inversion)
+                    && cl.chords[2] == (spec.degree, spec.inversion)
+                {
+                    score += 110;
+                    notes.push(format!("H1.1.7.2 {}", cl.name));
+                    break;
+                }
+            }
+        }
+    }
+
     // 1.1.7.21 First chord of chorale without anacrusis -> tonic root position
     if beat == 0 && spec.key == input.key && spec.degree == Degree::I && spec.inversion == Inversion::Root {
         score += 160;
@@ -999,6 +1188,7 @@ fn score_candidate(
         Degree::I | Degree::V => score += 26,
         Degree::IV | Degree::II | Degree::VI => score += 16,
         Degree::VII => score += 8,
+        Degree::IIu | Degree::IVu | Degree::Vd => score += 4,
         Degree::III => score -= 28,
         Degree::I64 => {}
     }
@@ -1212,6 +1402,44 @@ fn score_candidate(
             if let Some(last_ferm) = path.iter().rev().find(|c| c.is_fermata) {
                 if last_ferm.spec.root_letter_acc() == spec.root_letter_acc() && !is_final_phrase {
                     score -= 45;
+                }
+            }
+        }
+
+        // 1.1.7.20 Avoid arpeggiated style (two same-direction skips spanning > 5th)
+        if path.len() >= 2 && !is_phrase_start {
+            for v in 0..3 {
+                let d1 = path[path.len() - 2].pitches[v].diatonic_diff(prev.pitches[v]);
+                let d2 = prev.pitches[v].diatonic_diff(pitches[v]);
+                if d1.abs() >= 2 && d2.abs() >= 2 && d1.signum() == d2.signum() && (d1 + d2).abs() > 4 {
+                    score -= 24;
+                }
+            }
+        }
+
+        // 1.1.7.19 Prefer avoiding chromatic motion except ascending in bass; 1.1.7.7 contrary motion on doubled chromatic
+        for v in 0..3 {
+            if prev.pitches[v].letter() == pitches[v].letter()
+                && prev.pitches[v].accidental != pitches[v].accidental
+            {
+                let up = pitches[v].accidental > prev.pitches[v].accidental;
+                if v == 0 && up {
+                    score += 16;
+                } else {
+                    score -= 18;
+                }
+            }
+        }
+
+        // 1.1.7.8.4 Avoid repeated high corners in bass
+        if path.len() >= 2 && !is_phrase_start {
+            let b_prev = prev.pitches[0].diatonic;
+            if b_prev > path[path.len() - 2].pitches[0].diatonic && b_prev > pitches[0].diatonic {
+                let repeated_hc = path[..path.len() - 1]
+                    .windows(3)
+                    .any(|w| w[1].pitches[0].diatonic == b_prev && w[1].pitches[0].diatonic > w[0].pitches[0].diatonic && w[1].pitches[0].diatonic > w[2].pitches[0].diatonic);
+                if repeated_hc {
+                    score -= 26;
                 }
             }
         }

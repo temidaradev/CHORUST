@@ -94,6 +94,8 @@ pub struct FillInResult {
     pub neighbor_notes_added: usize,
     /// Audit notes from melodic-string & time-slice verification.
     pub audit_notes: Vec<String>,
+    /// True if any beat had to fall back to plain skeleton due to fill-in constraints.
+    pub had_fallback: bool,
 }
 
 /// Run CHORAL Views 2–5: Fill-In Ornamentation + Melodic String + Merged Melodic String + Time-Slice checks.
@@ -121,6 +123,7 @@ pub fn run_fill_in_views(input: &ChoraleInput, skeleton: &[SkeletalChord]) -> Fi
     let mut suspensions_added = 0usize;
     let mut accented_passing_added = 0usize;
     let mut neighbor_notes_added = 0usize;
+    let mut had_fallback = false;
 
     // For each transition from beat `b` (source) -> beat `b+1` (target),
     // generate the odd slot (weak eighth of beat b) and even slot (strong eighth of beat b+1).
@@ -195,6 +198,9 @@ pub fn run_fill_in_views(input: &ChoraleInput, skeleton: &[SkeletalChord]) -> Fi
             );
         }
 
+        // Next beat's soprano weak eighth (needed to check resolution of any Suspension/Descending entered on `even`)
+        let next_sop_odd = input.beats[b + 1].weak.unwrap_or(tgt.pitches[3]);
+
         // Choose the highest-scoring combination of (Bass, Tenor, Alto) actions that passes
         // Time-Slice, Melodic String, and Merged Melodic String constraints (RC12628 §2.1.3 & §2.1.4).
         let mut best_score = i32::MIN;
@@ -217,6 +223,7 @@ pub fn run_fill_in_views(input: &ChoraleInput, skeleton: &[SkeletalChord]) -> Fi
                         even_pitches,
                         even_struck,
                         [a_bass.next_state, a_tenor.next_state, a_alto.next_state, sop_even_state],
+                        next_sop_odd,
                     ) {
                         continue;
                     }
@@ -283,13 +290,17 @@ pub fn run_fill_in_views(input: &ChoraleInput, skeleton: &[SkeletalChord]) -> Fi
             }
         }
 
-        let (cb, ct, ca) = best_combo.unwrap_or_else(|| {
-            (
-                VoiceAction::plain(src.pitches[0], tgt.pitches[0]),
-                VoiceAction::plain(src.pitches[1], tgt.pitches[1]),
-                VoiceAction::plain(src.pitches[2], tgt.pitches[2]),
-            )
-        });
+        let (cb, ct, ca) = match best_combo {
+            Some(c) => c,
+            None => {
+                had_fallback = true;
+                (
+                    VoiceAction::plain(src.pitches[0], tgt.pitches[0]),
+                    VoiceAction::plain(src.pitches[1], tgt.pitches[1]),
+                    VoiceAction::plain(src.pitches[2], tgt.pitches[2]),
+                )
+            }
+        };
 
         for act in [&cb, &ct, &ca] {
             match act.odd_ornament {
@@ -379,6 +390,7 @@ pub fn run_fill_in_views(input: &ChoraleInput, skeleton: &[SkeletalChord]) -> Fi
         accented_passing_added,
         neighbor_notes_added,
         audit_notes,
+        had_fallback,
     }
 }
 
@@ -487,6 +499,36 @@ fn generate_voice_actions(
                 });
             }
 
+            // 2.1.2.3.1.5 Descending third in bass -> accented descending passing note
+            if v == 0 && diff == -2 && !tgt.is_fermata && !tgt.is_phrase_start {
+                let mid = diatonic_step_in_key(s, -1, tgt.spec.key);
+                actions.push(VoiceAction {
+                    odd_pitch: s,
+                    odd_struck: false,
+                    odd_ornament: OrnamentKind::Skeletal,
+                    even_pitch: mid,
+                    even_struck: true,
+                    even_ornament: OrnamentKind::AccentedPassing,
+                    next_state: FillInState::Descending,
+                    base_score: 20,
+                });
+            }
+
+            // 2.1.2.3.1.7 Overshoot/undershoot by a step on skips > 2nd (inner voices)
+            if v != 0 && diff.abs() >= 2 && diff.abs() <= 4 && !tgt.is_fermata {
+                let over = diatonic_step_in_key(t, diff.signum(), tgt.spec.key);
+                actions.push(VoiceAction {
+                    odd_pitch: over,
+                    odd_struck: true,
+                    odd_ornament: OrnamentKind::ConsonantSkip,
+                    even_pitch: t,
+                    even_struck: true,
+                    even_ornament: OrnamentKind::Skeletal,
+                    next_state: FillInState::Normal,
+                    base_score: 12,
+                });
+            }
+
             // 2.1.2.3.1.6 Same note -> passing chordal 7th / lower neighbor when helpful
             if diff == 0 && !tgt.is_fermata && recent_static && v != 0 {
                 let lower = diatonic_step_in_key(s, -1, src.spec.key);
@@ -556,18 +598,18 @@ fn check_fillin_slice_constraints(
     even_pitches: [Pitch; 4],
     _even_struck: [bool; 4],
     next_states: [FillInState; 4],
+    next_sop_odd: Pitch,
 ) -> bool {
     let prev_even = prev_slices.last().map(|s| s.pitches).unwrap_or(src.pitches);
 
     // Compute the implied resolution slice if any voice enters Suspension or Descending state,
-    // so two simultaneous delayed voices (e.g. accented bass passing + tenor suspension)
-    // cannot create unavoidable parallel 5ths/8ves on the next odd slot.
+    // including the target beat's actual soprano weak eighth note.
     let any_delayed = next_states[..3].iter().any(|&st| st != FillInState::Normal);
     let resolve_pitches = [
         if next_states[0] != FillInState::Normal { tgt.pitches[0] } else { even_pitches[0] },
         if next_states[1] != FillInState::Normal { tgt.pitches[1] } else { even_pitches[1] },
         if next_states[2] != FillInState::Normal { tgt.pitches[2] } else { even_pitches[2] },
-        even_pitches[3],
+        next_sop_odd,
     ];
 
     // 2.1.3.60 No voice crossovers in odd, even, or implied resolution slices
@@ -624,6 +666,61 @@ fn check_fillin_slice_constraints(
             .count();
         if lt_cnt > 1 {
             return false;
+        }
+    }
+
+    // Ornament-specific RC12628 rules only apply when a voice adds a new ornament or delayed state
+    // (never block plain skeletal transitions or mandatory resolution of a previous suspension/passing note).
+    let adds_ornament = odd_struck[..3].iter().any(|&s| s) || any_delayed;
+
+    // 2.1.3.15 No distant octaves separated by 1 eighth beat
+    if adds_ornament && prev_slices.len() >= 2 {
+        let s_m2 = prev_slices[prev_slices.len() - 2].pitches;
+        for v1 in 0..4 {
+            for v2 in (v1 + 1)..4 {
+                if s_m2[v1].is_perfect_octave_or_unison(s_m2[v2])
+                    && odd_pitches[v1].is_perfect_octave_or_unison(odd_pitches[v2])
+                    && s_m2[v1] != odd_pitches[v1]
+                {
+                    return false;
+                }
+            }
+        }
+    }
+
+    // 2.1.3.12 Forbid two consecutive (eighth-eighth-quarter) global rhythms on strong beats
+    if adds_ornament
+        && prev_slices.len() >= 4
+        && odd_struck[..3].iter().any(|&s| s)
+        && prev_slices[prev_slices.len() - 3].struck.iter().any(|&s| s)
+        && !prev_slices[prev_slices.len() - 1].struck.iter().any(|&s| s)
+    {
+        return false;
+    }
+
+    // 2.1.3.17 Odd-slot jump in normal state must land on a consonant cluster
+    for v in 0..3 {
+        if odd_struck[v] && prev_even[v].generic_interval(odd_pitches[v]) > 1 {
+            let clash = (0..4).any(|u| {
+                u != v && {
+                    let g = odd_pitches[v].generic_interval(odd_pitches[u]) % 7;
+                    g == 1 || g == 6
+                }
+            });
+            if clash {
+                return false;
+            }
+        }
+    }
+
+    // 2.1.3.1 Forbid x-y-x-y oscillation introduced by ornaments in voices B/T/A
+    if adds_ornament && prev_slices.len() >= 3 {
+        let p_m2 = prev_slices[prev_slices.len() - 2].pitches;
+        let p_m3 = prev_slices[prev_slices.len() - 3].pitches;
+        for v in 0..3 {
+            if odd_struck[v] && p_m3[v] == odd_pitches[v] && p_m2[v] == even_pitches[v] && p_m3[v] != p_m2[v] {
+                return false;
+            }
         }
     }
 

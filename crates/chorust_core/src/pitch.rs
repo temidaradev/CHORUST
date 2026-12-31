@@ -280,6 +280,14 @@ impl Pitch {
     pub fn freq_hz(self) -> f64 {
         440.0 * 2.0_f64.powf((self.midi() as f64 - 69.0) / 12.0)
     }
+
+    pub fn transpose(self, semitones: i16, prefer_flats: bool) -> Self {
+        if semitones == 0 {
+            self
+        } else {
+            Self::from_midi(self.midi() + semitones, prefer_flats)
+        }
+    }
 }
 
 impl Ord for Pitch {
@@ -456,6 +464,68 @@ impl Key {
         match self.mode {
             Mode::Major => format!("{}{}", base, self.tonic_acc.symbol()),
             Mode::Minor => format!("{}{}", base.to_lowercase(), self.tonic_acc.symbol()),
+        }
+    }
+
+    /// Construct any of the 24 standard major/minor keys from tonic pitch class (0..12) and mode.
+    pub fn from_pc_mode(pc: u8, mode: Mode) -> Self {
+        let (letter, acc) = match (pc % 12, mode) {
+            (0, _) => (0, Accidental::Natural),
+            (1, Mode::Major) => (1, Accidental::Flat),  // Db
+            (1, Mode::Minor) => (0, Accidental::Sharp), // c#
+            (2, _) => (1, Accidental::Natural),
+            (3, _) => (2, Accidental::Flat),            // Eb / eb
+            (4, _) => (2, Accidental::Natural),
+            (5, _) => (3, Accidental::Natural),
+            (6, _) => (3, Accidental::Sharp),           // F# / f#
+            (7, _) => (4, Accidental::Natural),
+            (8, Mode::Major) => (5, Accidental::Flat),  // Ab
+            (8, Mode::Minor) => (4, Accidental::Sharp), // g#
+            (9, _) => (5, Accidental::Natural),
+            (10, _) => (6, Accidental::Flat),           // Bb / bb
+            (11, _) => (6, Accidental::Natural),
+            _ => (0, Accidental::Natural),
+        };
+        Key::new(letter, acc, mode)
+    }
+
+    /// True if this key conventionally spells accidentals with flats.
+    pub fn prefers_flats(self) -> bool {
+        match self.mode {
+            Mode::Major => matches!(self.tonic_pc(), 1 | 3 | 5 | 8 | 10),
+            Mode::Minor => matches!(self.tonic_pc(), 0 | 2 | 3 | 5 | 7 | 10),
+        }
+    }
+
+    /// Shortest semitone shift `[-6..=+6]` to map this key to CHORAL's canonical C major or A minor.
+    pub fn shift_to_canonical(self) -> i16 {
+        let target = match self.mode {
+            Mode::Major => 0i16,
+            Mode::Minor => 9i16,
+        };
+        let mut d = (target - self.tonic_pc() as i16).rem_euclid(12);
+        if d > 6 {
+            d -= 12;
+        }
+        d
+    }
+
+    /// Circle-of-fifths fifths count (`-7..=+7`) for MusicXML key signatures.
+    pub fn fifths(self) -> i8 {
+        match (self.tonic_pc(), self.mode) {
+            (0, Mode::Major) | (9, Mode::Minor) => 0,
+            (7, Mode::Major) | (4, Mode::Minor) => 1,
+            (2, Mode::Major) | (11, Mode::Minor) => 2,
+            (9, Mode::Major) | (6, Mode::Minor) => 3,
+            (4, Mode::Major) | (1, Mode::Minor) => 4,
+            (11, Mode::Major) | (8, Mode::Minor) => 5,
+            (6, Mode::Major) | (3, Mode::Minor) => 6,
+            (5, Mode::Major) | (2, Mode::Minor) => -1,
+            (10, Mode::Major) | (7, Mode::Minor) => -2,
+            (3, Mode::Major) | (0, Mode::Minor) => -3,
+            (8, Mode::Major) | (5, Mode::Minor) => -4,
+            (1, Mode::Major) | (10, Mode::Minor) => -5,
+            _ => 0,
         }
     }
 }

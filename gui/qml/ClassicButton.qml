@@ -1,6 +1,5 @@
 import QtQuick
 
-// Authentic 2004–2009 skeuomorphic metallic / gradient beveled push button
 Rectangle {
     id: btn
     required property var theme
@@ -9,83 +8,36 @@ Rectangle {
     property bool checked: false
     property bool primary: false
     property bool bold: false
-    property int minWidth: 54
-
+    property int minWidth: 50
     signal clicked()
 
-    readonly property bool downState: ma.pressed || (checkable && checked)
-
-    implicitWidth: Math.max(minWidth, label.implicitWidth + 18)
+    readonly property bool down: ma.pressed || (checkable && checked)
+    implicitWidth: Math.max(minWidth, lbl.implicitWidth + 16)
     implicitHeight: 24
-    radius: theme.btnRadius
-
+    radius: 3
     border.width: 1
-    border.color: ma.containsMouse && !downState ? theme.btnHoverRing : theme.btnBorder
+    border.color: ma.containsMouse && !down ? theme.hoverRing : theme.btnBorder
 
     gradient: Gradient {
-        GradientStop {
-            position: 0.0
-            color: btn.primary
-                ? (btn.downState ? btn.theme.primaryBot : btn.theme.primaryTop)
-                : (btn.downState ? btn.theme.btnPressTop : btn.theme.btnTop)
-        }
-        GradientStop {
-            position: 0.48
-            color: btn.primary
-                ? btn.theme.primaryMid
-                : (btn.downState ? btn.theme.btnPressTop : btn.theme.btnMid)
-        }
-        GradientStop {
-            position: 1.0
-            color: btn.primary
-                ? (btn.downState ? btn.theme.primaryTop : btn.theme.primaryBot)
-                : (btn.downState ? btn.theme.btnPressBot : btn.theme.btnBot)
-        }
+        GradientStop { position: 0.0; color: btn.primary ? (btn.down ? btn.theme.primaryBot : btn.theme.primaryTop) : (btn.down ? btn.theme.btnPressTop : btn.theme.btnTop) }
+        GradientStop { position: 0.5; color: btn.primary ? btn.theme.primaryMid : (btn.down ? btn.theme.btnPressTop : btn.theme.btnMid) }
+        GradientStop { position: 1.0; color: btn.primary ? (btn.down ? btn.theme.primaryTop : btn.theme.primaryBot) : (btn.down ? btn.theme.btnPressBot : btn.theme.btnBot) }
     }
 
-    // Inner specular top highlight (classic KDE Oxygen / XP / Aqua glass lip)
     Rectangle {
-        anchors.top: parent.top
-        anchors.topMargin: 1
-        anchors.left: parent.left
-        anchors.leftMargin: 2
-        anchors.right: parent.right
-        anchors.rightMargin: 2
-        height: 1
-        color: btn.downState ? btn.theme.bevelLo : (btn.primary ? "#99ccff" : btn.theme.bevelHi)
-        opacity: btn.primary ? 0.55 : 0.7
-    }
-
-    // Subtle bottom inner shadow
-    Rectangle {
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 1
-        anchors.left: parent.left
-        anchors.leftMargin: 2
-        anchors.right: parent.right
-        anchors.rightMargin: 2
-        height: 1
-        color: btn.downState ? btn.theme.bevelHi : btn.theme.bevelLo
-        opacity: 0.45
+        anchors { top: parent.top; topMargin: 1; left: parent.left; leftMargin: 2; right: parent.right; rightMargin: 2 }
+        height: 1; color: btn.down ? btn.theme.bevelLo : (btn.primary ? "#99ccff" : btn.theme.bevelHi); opacity: 0.6
     }
 
     Text {
-        id: label
+        id: lbl
         anchors.centerIn: parent
-        anchors.horizontalCenterOffset: btn.downState ? 1 : 0
-        anchors.verticalCenterOffset: btn.downState ? 1 : 0
+        anchors.horizontalCenterOffset: btn.down ? 1 : 0
+        anchors.verticalCenterOffset: btn.down ? 1 : 0
         text: btn.text
-        color: btn.primary ? btn.theme.primaryText : (btn.enabled ? btn.theme.textPrimary : btn.theme.textMuted)
-        font.family: "sans-serif"
-        font.pixelSize: 11
-        font.bold: btn.bold || btn.primary
+        color: btn.primary ? "#ffffff" : btn.theme.textPrimary
+        font { family: "sans-serif"; pixelSize: 11; bold: btn.bold || btn.primary }
     }
 
-    MouseArea {
-        id: ma
-        anchors.fill: parent
-        hoverEnabled: true
-        enabled: btn.enabled
-        onClicked: btn.clicked()
-    }
+    MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: btn.clicked() }
 }
