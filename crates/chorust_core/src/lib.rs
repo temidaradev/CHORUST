@@ -133,6 +133,7 @@ mod tests {
             tonic_pitch: Pitch::from_midi(72, false),
             key: Key::C_MAJOR,
             fund_prog: FundamentalProgression::Fifth,
+            bpm: 82,
             beats: sec_dom_midis
                 .iter()
                 .enumerate()

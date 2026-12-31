@@ -388,6 +388,8 @@ impl Key {
             Key::from_pc_mode(4, Mode::Major),  // E major (V/vi in C, V in a)
             Key::from_pc_mode(10, Mode::Major), // Bb major (bVII in C, bII in a)
             Key::from_pc_mode(3, Mode::Major),  // Eb major (bIII in C)
+            Key::from_pc_mode(8, Mode::Major),  // Ab major (bVI modal mixture in C)
+            Key::from_pc_mode(1, Mode::Major),  // Db major (Neapolitan bII in C)
             Key::B_MINOR,
         ];
         for k in extras {

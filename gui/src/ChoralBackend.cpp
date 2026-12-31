@@ -69,7 +69,7 @@ void ChoralBackend::setSelectedBeat(int beat) {
 }
 
 void ChoralBackend::setBpm(int bpm) {
-    bpm = std::clamp(bpm, 40, 180);
+    bpm = std::clamp(bpm, 40, 200);
     if (m_bpm != bpm) {
         m_bpm = bpm;
         emit bpmChanged();
@@ -158,6 +158,8 @@ void ChoralBackend::loadPreset(int index) {
         emit solutionIndexChanged();
         emit selectedBeatChanged();
         harmonize();
+        const int bpm = m_state.value("bpm").toInt();
+        if (bpm >= 40 && bpm <= 200) setBpm(bpm);
     }
 }
 
@@ -178,6 +180,10 @@ bool ChoralBackend::importFile(const QUrl& fileUrl) {
     emit solutionIndexChanged();
     emit selectedBeatChanged();
     harmonize();
+    const int detectedBpm = m_state.value("bpm").toInt();
+    if (detectedBpm >= 40 && detectedBpm <= 200) {
+        setBpm(detectedBpm);
+    }
     return true;
 }
 

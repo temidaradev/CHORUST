@@ -159,7 +159,7 @@ ApplicationWindow {
 
                 // Recessed LCD Transport Display
                 Rectangle {
-                    Layout.preferredWidth: 230; Layout.preferredHeight: 25; radius: 2
+                    Layout.preferredWidth: 246; Layout.preferredHeight: 25; radius: 2
                     color: th.lcdBg; border.color: th.bevelDeep
                     RowLayout {
                         anchors { fill: parent; leftMargin: 8; rightMargin: 8 } spacing: 6
@@ -171,7 +171,7 @@ ApplicationWindow {
                 }
 
                 SpinBox {
-                    from: 40; to: 160; stepSize: 2; value: backend.bpm; editable: true
+                    from: 40; to: 200; stepSize: 2; value: backend.bpm; editable: true
                     Layout.preferredHeight: 24; Layout.preferredWidth: 72
                     onValueModified: backend.bpm = value
                     background: Rectangle { color: th.inputBg; border.color: th.inputBorder; radius: 2 }

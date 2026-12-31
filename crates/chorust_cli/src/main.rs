@@ -51,7 +51,7 @@ fn main() {
     let mut midi_out: Option<String> = None;
     let mut xml_out: Option<String> = None;
     let mut wav_out: Option<String> = None;
-    let mut bpm: u32 = 80;
+    let mut bpm: Option<u32> = None;
     let mut enable_fill_in = true;
     let mut alt_index: usize = 0;
 
@@ -81,7 +81,7 @@ fn main() {
             "--bpm" => {
                 i += 1;
                 if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) {
-                    bpm = v;
+                    bpm = Some(v);
                 }
             }
             "--alt" => {
@@ -163,6 +163,7 @@ fn main() {
         println!("  [schenker] {line}");
     }
 
+    let bpm = bpm.unwrap_or(chorale.bpm);
     if let Some(path) = midi_out {
         let bytes = export_midi(&result, bpm);
         fs::write(&path, bytes).expect("write MIDI");

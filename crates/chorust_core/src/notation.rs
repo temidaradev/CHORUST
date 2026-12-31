@@ -58,6 +58,7 @@ pub struct ChoraleInput {
     pub tonic_pitch: Pitch,
     pub key: Key,
     pub fund_prog: FundamentalProgression,
+    pub bpm: u32,
     pub beats: Vec<SopranoBeat>,
 }
 
@@ -335,6 +336,7 @@ pub fn parse_choral_solfege(input: &str) -> Result<ChoraleInput, String> {
         tonic_pitch,
         key,
         fund_prog,
+        bpm: 82,
         beats,
     })
 }

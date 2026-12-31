@@ -367,6 +367,7 @@ pub unsafe extern "C" fn chorust_clear_melody(engine: *mut ChorustEngine, is_min
         tonic_pitch: tonic,
         key,
         fund_prog: FundamentalProgression::Fifth,
+        bpm: 82,
         beats,
     };
     eng.harmonized = None;
@@ -428,6 +429,7 @@ pub unsafe extern "C" fn chorust_state_json(engine: *const ChorustEngine) -> *mu
         eng.input.key.mode == Mode::Minor
     ));
     out.push_str(&format!("\"anacrusis\":{},", eng.input.anacrusis));
+    out.push_str(&format!("\"bpm\":{},", eng.input.bpm));
     out.push_str(&format!(
         "\"fundProg\":{},",
         json_escape(eng.input.fund_prog.as_str())

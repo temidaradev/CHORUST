@@ -46,8 +46,10 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
         return Err("Unsupported SMPTE MIDI timing".into());
     }
 
-    // Parse each track separately so we can pick the true lead melody track (not bass/chords).
+    // Parse each track separately + extract native MIDI tempo (FF 51 03)
     let mut track_notes: Vec<Vec<(u32, u32, u8)>> = Vec::new();
+    let mut detected_bpm: u32 = 100;
+    let mut got_tempo = false;
     let mut pos = 8 + u32::from_be_bytes([data[4], data[5], data[6], data[7]]) as usize;
 
     while pos + 8 <= data.len() {
@@ -105,8 +107,18 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
                 0xC0 | 0xD0 => p = (p + 1).min(trk_end),
                 0xF0 => {
                     if status == 0xFF && p < trk_end {
+                        let meta_type = data[p];
                         p += 1;
                         if let Some((mlen, np)) = read_vlq(data, p, trk_end) {
+                            if meta_type == 0x51 && mlen == 3 && !got_tempo && np + 3 <= trk_end {
+                                let us = ((data[np] as u32) << 16)
+                                    | ((data[np + 1] as u32) << 8)
+                                    | (data[np + 2] as u32);
+                                if us > 0 {
+                                    detected_bpm = (60_000_000 / us).clamp(40, 180);
+                                    got_tempo = true;
+                                }
+                            }
                             p = (np + mlen as usize).min(trk_end);
                         } else {
                             break;
@@ -150,7 +162,8 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
     notes.sort_by_key(|&(st, _, n)| (st, std::cmp::Reverse(n)));
     let first_tick = notes[0].0;
     let max_tick = notes.iter().map(|&(st, d, _)| st + d).max().unwrap_or(division);
-    let total_beats = (((max_tick - first_tick) + division / 2) / division).clamp(4, 48) as usize;
+    // Support full-length songs up to 512 quarterbeats (1024 eighth notes)!
+    let total_beats = (((max_tick - first_tick) + division / 2) / division).clamp(4, 512) as usize;
     let half_div = (division / 2).max(1);
 
     // Sample BOTH strong (.00) and weak (.50) eighth-note slots so melodies like Fallen Down keep every eighth note!
@@ -199,7 +212,7 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
         pairs.push((strong, weak, tied));
     }
 
-    build_chorale_from_midi_pairs(title, &pairs, false)
+    build_chorale_from_midi_pairs(title, &pairs, false, detected_bpm)
 }
 
 fn read_vlq(data: &[u8], mut p: usize, end: usize) -> Option<(u32, usize)> {
@@ -225,7 +238,7 @@ fn import_audio_file(path: &Path, title: &str) -> Result<ChoraleInput, String> {
     let out = Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(path)
-        .args(["-ac", "1", "-ar", "22050", "-t", "40", "-f", "s16le", "-"])
+        .args(["-ac", "1", "-ar", "22050", "-t", "240", "-f", "s16le", "-"])
         .output()
         .map_err(|e| format!("failed to run ffmpeg (needed for audio import): {e}"))?;
 
@@ -265,9 +278,9 @@ fn import_audio_file(path: &Path, title: &str) -> Result<ChoraleInput, String> {
     };
     let voiced = &frame_pitches[start_f..=end_f];
 
-    // Quantize to ~0.55s beats (capped at 36 beats so harmonization stays crisp and musical)
+    // Quantize to ~0.55s beats across full song (up to 384 quarterbeats)
     let frames_per_beat = ((0.55 * sr as f32) / hop as f32).round() as usize;
-    let num_beats = ((voiced.len() + frames_per_beat - 1) / frames_per_beat).clamp(4, 36);
+    let num_beats = ((voiced.len() + frames_per_beat - 1) / frames_per_beat).clamp(4, 384);
     let step = (voiced.len() as f32 / num_beats as f32).max(1.0);
 
     let mut seq: Vec<(i16, bool)> = Vec::with_capacity(num_beats);
@@ -287,7 +300,7 @@ fn import_audio_file(path: &Path, title: &str) -> Result<ChoraleInput, String> {
     }
 
     let pairs: Vec<(i16, Option<i16>, bool)> = seq.into_iter().map(|(m, gap)| (m, None, gap)).collect();
-    build_chorale_from_midi_pairs(title, &pairs, true)
+    build_chorale_from_midi_pairs(title, &pairs, true, 96)
 }
 
 /// Compact YIN fundamental frequency estimator (de Cheveigné & Kawahara, 2002) for 110–1100 Hz.
@@ -350,6 +363,7 @@ fn build_chorale_from_midi_pairs(
     title: &str,
     raw: &[(i16, Option<i16>, bool)],
     snap_audio: bool,
+    bpm: u32,
 ) -> Result<ChoraleInput, String> {
     if raw.len() < 2 {
         return Err("Extracted melody has fewer than 2 beats".into());
@@ -432,7 +446,7 @@ fn build_chorale_from_midi_pairs(
 
     let clamp_pitch = |m: i16| -> i16 {
         let mut adj = m + oct_shift;
-        while adj < 62 {
+        while adj < 60 {
             adj += 12;
         }
         while adj > 81 {
@@ -467,8 +481,13 @@ fn build_chorale_from_midi_pairs(
         .map(|(idx, &(m, weak_m, tied))| {
             let strong_m = clamp_pitch(m);
             let weak_p = weak_m.map(|wm| Pitch::from_midi(clamp_pitch(wm), flats));
-            // For MIDI files, only put fermata at the very end so we don't artificially pause mid-waltz
+            // For MIDI files, place fermata at the final beat OR right before a dramatic section
+            // register jump (>= 15 semitones in raw track) so CHORAL breathes cleanly between sections.
+            let section_break = !snap_audio
+                && idx + 1 < raw.len()
+                && (raw[idx + 1].0 - m).abs() >= 15;
             let fermata = idx + 1 == raw.len()
+                || section_break
                 || (snap_audio && idx >= 7 && idx + 3 < raw.len() && (idx + 1) % 8 == 0);
             SopranoBeat {
                 strong: Pitch::from_midi(strong_m, flats),
@@ -519,6 +538,7 @@ fn build_chorale_from_midi_pairs(
         tonic_pitch,
         key: best_key,
         fund_prog: FundamentalProgression::Fifth,
+        bpm,
         beats,
     })
 }

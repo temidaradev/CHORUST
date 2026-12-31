@@ -159,22 +159,23 @@ impl ChordTones {
     }
 
     pub fn contains_pitch(self, p: Pitch) -> bool {
-        let pair = (p.letter(), p.accidental);
-        pair == self.root
-            || pair == self.third
-            || pair == self.fifth
-            || self.seventh == Some(pair)
+        let p_pc = p.pitch_class() as i16;
+        let eq = |la: (u8, Accidental)| pc(la) == p_pc;
+        eq(self.root)
+            || eq(self.third)
+            || eq(self.fifth)
+            || self.seventh.map_or(false, eq)
     }
 
     pub fn member_index(self, p: Pitch) -> Option<u8> {
-        let pair = (p.letter(), p.accidental);
-        if pair == self.root {
+        let p_pc = p.pitch_class() as i16;
+        if pc(self.root) == p_pc {
             Some(0)
-        } else if pair == self.third {
+        } else if pc(self.third) == p_pc {
             Some(1)
-        } else if pair == self.fifth {
+        } else if pc(self.fifth) == p_pc {
             Some(2)
-        } else if self.seventh == Some(pair) {
+        } else if self.seventh.map_or(false, |s| pc(s) == p_pc) {
             Some(3)
         } else {
             None

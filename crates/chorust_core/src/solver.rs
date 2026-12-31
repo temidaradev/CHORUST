@@ -63,11 +63,15 @@ pub fn harmonize(input: &ChoraleInput, config: &ChoralConfig) -> Result<Harmoniz
     for offset in 0..3 {
         let mut sk_cfg = config.skeleton.clone();
         sk_cfg.solution_index = base_idx + offset;
-        let Ok((skeleton, stats)) = solve_chord_skeleton(&canon_input, &sk_cfg) else {
-            if offset == 0 {
-                return Err(solve_chord_skeleton(&canon_input, &sk_cfg).unwrap_err());
+        sk_cfg.range_shift_semitones = shift_to_canon;
+        let (skeleton, stats) = match solve_chord_skeleton(&canon_input, &sk_cfg) {
+            Ok(res) => res,
+            Err(e) => {
+                if offset == 0 {
+                    return Err(e);
+                }
+                break;
             }
-            break;
         };
         let fill_in = if config.enable_fill_in {
             run_fill_in_views(&canon_input, &skeleton)
@@ -126,6 +130,7 @@ fn transpose_input(input: &ChoraleInput, shift: i16, target_key: Key) -> Chorale
         tonic_pitch: input.tonic_pitch.transpose(shift, flats),
         key: target_key,
         fund_prog: input.fund_prog,
+        bpm: input.bpm,
         beats,
     }
 }
