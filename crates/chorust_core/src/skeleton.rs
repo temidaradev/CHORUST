@@ -171,7 +171,7 @@ pub fn solve_chord_skeleton(
     let mut stats = SkeletonStats::default();
     let mut path: Vec<SkeletalChord> = Vec::with_capacity(input.beats.len());
     let mut solutions_seen = 0usize;
-    let mut nogoods: HashSet<(usize, Option<[i16; 4]>)> = HashSet::new();
+    let mut nogoods: HashSet<NogoodKey> = HashSet::new();
     if all_beats_coverable
         && backtrack_skeleton(
             0,
@@ -290,7 +290,7 @@ fn solve_windowed_skeleton(
                 wcfg.solution_index = if backup == 0 { sol_idx } else { 0 };
                 wcfg.max_nodes = stats.nodes_explored + 4_500;
                 let mut seen = 0usize;
-                let mut nogoods: HashSet<(usize, Option<[i16; 4]>)> = HashSet::new();
+                let mut nogoods: HashSet<NogoodKey> = HashSet::new();
                 if backtrack_skeleton(
                     win_start - backup,
                     win_end,
@@ -313,57 +313,68 @@ fn solve_windowed_skeleton(
         }
 
         // Attempt 2: Extended Bach secondary-dominant keys (100% strict counterpoint & BSL rules!)
+        // If 7th-chord branching stalls a window, retry with pure triads (equally strict, 4x leaner!).
         if !solved {
             stats.used_relaxed_pass = true;
-            for &backup in &[0usize, 2usize, 4usize] {
-                if backup > 0 && win_start < backup {
-                    continue;
+            let seventh_modes: &[bool] = if config.allow_sevenths { &[true, false] } else { &[false] };
+            'outer_retry: for &use_7ths in seventh_modes {
+                for &backup in &[0usize, 2usize, 4usize, 8usize] {
+                    if backup > 0 && win_start < backup {
+                        continue;
+                    }
+                    let saved_tail = if backup > 0 {
+                        path.split_off(win_start - backup)
+                    } else {
+                        Vec::new()
+                    };
+                    let mut wcfg = config.clone();
+                    wcfg.allow_sevenths = use_7ths;
+                    wcfg.solution_index = if backup == 0 { sol_idx } else { 0 };
+                    wcfg.max_nodes = stats.nodes_explored + if backup >= 8 { 16_000 } else { 10_000 };
+                    wcfg.max_candidates_per_beat = (config.max_candidates_per_beat * 2).max(56);
+                    let mut seen = 0usize;
+                    let mut nogoods: HashSet<NogoodKey> = HashSet::new();
+                    if backtrack_skeleton(
+                        win_start - backup,
+                        win_end,
+                        input,
+                        info,
+                        ext_keys,
+                        &wcfg,
+                        true,
+                        &mut seen,
+                        &mut nogoods,
+                        &mut path,
+                        &mut stats,
+                    ) {
+                        solved = true;
+                        break 'outer_retry;
+                    }
+                    path.truncate(win_start - backup);
+                    path.extend(saved_tail);
                 }
-                let saved_tail = if backup > 0 {
-                    path.split_off(win_start - backup)
-                } else {
-                    Vec::new()
-                };
-                let mut wcfg = config.clone();
-                wcfg.solution_index = if backup == 0 { sol_idx } else { 0 };
-                wcfg.max_nodes = stats.nodes_explored + 10_000;
-                wcfg.max_candidates_per_beat = (config.max_candidates_per_beat * 2).max(56);
-                let mut seen = 0usize;
-                let mut nogoods: HashSet<(usize, Option<[i16; 4]>)> = HashSet::new();
-                if backtrack_skeleton(
-                    win_start - backup,
-                    win_end,
-                    input,
-                    info,
-                    ext_keys,
-                    &wcfg,
-                    true,
-                    &mut seen,
-                    &mut nogoods,
-                    &mut path,
-                    &mut stats,
-                ) {
-                    solved = true;
-                    break;
-                }
-                path.truncate(win_start - backup);
-                path.extend(saved_tail);
             }
         }
 
         if !solved {
+            let mut rej: Vec<(&String, &usize)> = stats.constraint_rejections.iter().collect();
+            rej.sort_by(|a, b| b.1.cmp(a.1));
+            let top: Vec<String> = rej.iter().take(4).map(|(k, v)| format!("{k}={v}")).collect();
             return Err(format!(
-                "CHORAL could not find a strictly valid 4-part harmonization at beats {}–{} without breaking counterpoint rules ({} nodes, {} backtracks). Try enabling Modulations or adjusting chromatic melody notes.",
+                "CHORAL could not find a strictly valid 4-part harmonization at beats {}–{} without breaking counterpoint rules ({} nodes, {} backtracks; top: {}). Try enabling Modulations or adjusting chromatic melody notes.",
                 win_start + 1,
                 win_end,
                 stats.nodes_explored,
-                stats.backtracks
+                stats.backtracks,
+                top.join(", ")
             ));
         }
     }
 
     Ok((path, stats))
 }
+
+type NogoodKey = (usize, Option<([i16; 4], Key, Degree, ChordKind)>);
 
 #[allow(clippy::too_many_arguments)]
 fn backtrack_skeleton(
@@ -375,7 +386,7 @@ fn backtrack_skeleton(
     config: &SkeletonConfig,
     relaxed: bool,
     solutions_seen: &mut usize,
-    nogoods: &mut HashSet<(usize, Option<[i16; 4]>)>,
+    nogoods: &mut HashSet<NogoodKey>,
     path: &mut Vec<SkeletalChord>,
     stats: &mut SkeletonStats,
 ) -> bool {
@@ -390,15 +401,20 @@ fn backtrack_skeleton(
         return false;
     }
 
-    let state_key = (
+    let state_key: NogoodKey = (
         beat,
-        path.last().map(|c| [c.pitches[0].midi(), c.pitches[1].midi(), c.pitches[2].midi(), c.pitches[3].midi()]),
+        path.last().map(|c| (
+            [c.pitches[0].midi(), c.pitches[1].midi(), c.pitches[2].midi(), c.pitches[3].midi()],
+            c.spec.key,
+            c.spec.degree,
+            c.spec.kind,
+        )),
     );
     if config.solution_index == 0 && nogoods.contains(&state_key) {
         return false;
     }
 
-    let mut candidates = generate_beat_candidates(beat, input, info, keys, config, relaxed, path, stats);
+    let mut candidates = generate_beat_candidates(beat, end_beat, input, info, keys, config, relaxed, path, stats);
     candidates.sort_by(|a, b| b.heuristic_score.cmp(&a.heuristic_score));
     if candidates.len() > config.max_candidates_per_beat {
         candidates.truncate(config.max_candidates_per_beat);
@@ -427,6 +443,7 @@ fn backtrack_skeleton(
 #[allow(clippy::too_many_arguments)]
 fn generate_beat_candidates(
     beat: usize,
+    end_beat: usize,
     input: &ChoraleInput,
     info: &PhraseInfo,
     keys: &[Key],
@@ -470,7 +487,8 @@ fn generate_beat_candidates(
                 continue;
             }
 
-            let kinds: &[ChordKind] = if config.allow_sevenths && !is_fermata && beat > 0 {
+            let at_window_end = beat + 1 == end_beat && end_beat < input.beats.len();
+            let kinds: &[ChordKind] = if config.allow_sevenths && !is_fermata && !at_window_end && beat > 0 {
                 &[ChordKind::Triad, ChordKind::Seventh]
             } else {
                 &[ChordKind::Triad]
@@ -761,6 +779,22 @@ fn check_spec_transition(
     let phrase_idx = info.phrase_of_beat[beat];
     let is_final_phrase = phrase_idx + 1 == info.num_phrases;
     let is_penultimate_phrase = info.num_phrases >= 2 && phrase_idx + 2 == info.num_phrases;
+
+    // RC12628 §1.1.6.3.7 lookahead: if the Soprano carries the chord's 7th, the next Soprano beat
+    // MUST resolve down by step (or sustain the same pitch into the same root) — never poison
+    // subsequent beats or window boundaries with an unresolvable Soprano 7th!
+    if spec.kind == ChordKind::Seventh && !is_fermata {
+        let sop = input.beats[beat].skeletal_pitch();
+        if tones.member_index(sop) == Some(3) {
+            if let Some(next_b) = input.beats.get(beat + 1) {
+                let d = sop.diatonic_diff(next_b.skeletal_pitch());
+                if d != -1 && d != 0 {
+                    stats.reject("C07.soprano_seventh_lookahead");
+                    return false;
+                }
+            }
+        }
+    }
 
     // Lookahead: if next beat is the final fermata, this beat MUST be V(root) in home key
     // (in relaxed pass, only enforce if the penultimate soprano note is actually a chord tone of V)
@@ -1180,23 +1214,21 @@ fn check_voicing_constraints(
 
     // Check soprano weak eighth-note (passing note) on previous beat against lower voices -> current chord
     if let Some(sop_weak) = input.beats[beat - 1].weak {
-        if !is_phrase_start {
-            let db = sop_weak.semitone_diff(pitches[3]);
-            for v in 0..3 {
-                let da = prev.pitches[v].semitone_diff(pitches[v]);
-                if da == 0 && db == 0 {
-                    continue;
-                }
-                if prev.pitches[v].is_perfect_fifth(sop_weak) && pitches[v].is_perfect_fifth(pitches[3]) {
-                    stats.reject("C04.soprano_eighth_parallel_5th");
-                    return false;
-                }
-                if prev.pitches[v].is_perfect_octave_or_unison(sop_weak)
-                    && pitches[v].is_perfect_octave_or_unison(pitches[3])
-                {
-                    stats.reject("C04.soprano_eighth_parallel_8ve");
-                    return false;
-                }
+        let db = sop_weak.semitone_diff(pitches[3]);
+        for v in 0..3 {
+            let da = prev.pitches[v].semitone_diff(pitches[v]);
+            if da == 0 || db == 0 {
+                continue;
+            }
+            if prev.pitches[v].is_perfect_fifth(sop_weak) && pitches[v].is_perfect_fifth(pitches[3]) {
+                stats.reject("C04.soprano_eighth_parallel_5th");
+                return false;
+            }
+            if prev.pitches[v].is_perfect_octave_or_unison(sop_weak)
+                && pitches[v].is_perfect_octave_or_unison(pitches[3])
+            {
+                stats.reject("C04.soprano_eighth_parallel_8ve");
+                return false;
             }
         }
     }

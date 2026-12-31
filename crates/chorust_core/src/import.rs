@@ -175,14 +175,40 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
     let total_beats = (((max_tick - first_tick) + division / 2) / division).clamp(4, 512) as usize;
     let half_div = (division / 2).max(1);
 
-    // Sample BOTH strong (.00) and weak (.50) eighth-note slots so melodies like Fallen Down keep every eighth note!
+    // Detect if the chosen track is a two-hand/polyphonic piano track (many simultaneous notes
+    // separated by >= 12 semitones). If so, estimate the upper-melody register floor so left-hand
+    // bass accompaniment never hijacks the soprano line during right-hand holds or rests.
+    let mut upper_samples: Vec<u8> = Vec::new();
+    for (idx, &(st, d, n)) in notes.iter().enumerate() {
+        for &(st2, d2, n2) in notes.iter().skip(idx + 1).take(16) {
+            if st2 >= st + d {
+                break;
+            }
+            if n.abs_diff(n2) >= 12 && st2 < st + d && st < st2 + d2 {
+                upper_samples.push(n.max(n2));
+            }
+        }
+    }
+    let poly_upper_floor: Option<i16> = if upper_samples.len() >= 12 {
+        upper_samples.sort_unstable();
+        let p10 = upper_samples[upper_samples.len() / 10] as i16;
+        Some(p10 - 5)
+    } else {
+        None
+    };
+
+    // Sample BOTH strong (.00) and weak (.50) eighth-note slots, always keeping the highest
+    // sounding voice (so held right-hand melody notes beat re-struck left-hand bass notes!).
     let mut pairs: Vec<(i16, Option<i16>, bool)> = Vec::with_capacity(total_beats);
-    let mut last_pitch = notes[0].2 as i16;
+    let mut last_pitch = notes
+        .iter()
+        .find(|&&(_, _, n)| poly_upper_floor.map_or(true, |fl| (n as i16) >= fl))
+        .map_or(notes[0].2 as i16, |&(_, _, n)| n as i16);
+
     for b in 0..total_beats {
         let t0 = first_tick + (b as u32) * division;
         let t1 = t0 + half_div;
 
-        // Strong eighth: prefer note attacking near t0, else highest note sounding at t0
         let strong_attack = notes
             .iter()
             .filter(|&&(st, _, _)| st >= t0.saturating_sub(half_div / 4) && st < t0 + half_div / 2)
@@ -193,31 +219,42 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
             .filter(|&&(st, d, _)| st <= t0 + half_div / 8 && t0 + half_div / 8 < st + d)
             .map(|&(_, _, n)| n as i16)
             .max();
-        let (strong, tied) = match strong_attack {
-            Some(p) => {
+
+        // Top sounding voice at t0: a held higher melody note takes priority over a lower bass strike.
+        let top_strong = match (strong_attack, strong_hold) {
+            (Some(a), Some(h)) if h > a => Some((h, h == last_pitch && b > 0)),
+            (Some(a), _) => Some((a, false)),
+            (None, Some(h)) => Some((h, h == last_pitch && b > 0)),
+            (None, None) => None,
+        };
+        let (strong, tied) = match top_strong {
+            Some((p, is_tie)) if poly_upper_floor.map_or(true, |fl| p >= fl) => {
                 last_pitch = p;
-                (p, false)
+                (p, is_tie)
             }
-            None => match strong_hold {
-                Some(p) => {
-                    let is_tie = p == last_pitch && b > 0;
-                    last_pitch = p;
-                    (p, is_tie)
-                }
-                None => (last_pitch, true),
-            },
+            _ => (last_pitch, true),
         };
 
-        // Weak eighth: check if a new note attacks on the off-beat half-beat (t1)
+        // Weak eighth: only accept off-beat attack if it is >= any higher held note at t1
+        // and above the polyphonic accompaniment floor.
         let weak_attack = notes
             .iter()
             .filter(|&&(st, _, _)| st >= t1.saturating_sub(half_div / 4) && st < t1 + half_div / 2)
             .map(|&(_, _, n)| n as i16)
             .max();
-        if let Some(wp) = weak_attack {
+        let weak_hold = notes
+            .iter()
+            .filter(|&&(st, d, _)| st <= t1 + half_div / 8 && t1 + half_div / 8 < st + d)
+            .map(|&(_, _, n)| n as i16)
+            .max();
+        let weak = weak_attack.filter(|&wp| {
+            wp != strong
+                && weak_hold.map_or(true, |h| wp >= h)
+                && poly_upper_floor.map_or(true, |fl| wp >= fl)
+        });
+        if let Some(wp) = weak {
             last_pitch = wp;
         }
-        let weak = weak_attack.filter(|&wp| wp != strong);
         pairs.push((strong, weak, tied));
     }
 
@@ -460,14 +497,18 @@ fn build_chorale_from_midi_pairs(
         Mode::Minor => &[0, 2, 3, 5, 7, 8, 10, 11],
     };
 
-    let clamp_pitch = |m: i16| -> i16 {
-        let mut adj = m + oct_shift;
-        while adj < 60 {
-            adj += 12;
+    // Hysteresis octave tracking: keep a running octave offset (`cur_oct`, multiple of 12) so
+    // melodies stay inside Soprano range C4..A5 (60..81) WITHOUT single-note wrap cliffs
+    // (e.g. A4 -> C5 -> B4 never tears into A4 -> C4 -> B4 at the C4/A5 boundary!).
+    let mut cur_oct = oct_shift;
+    let track_pitch = |m: i16, cur_oct: &mut i16| -> i16 {
+        while m + *cur_oct < 60 {
+            *cur_oct += 12;
         }
-        while adj > 81 {
-            adj -= 12;
+        while m + *cur_oct > 81 {
+            *cur_oct -= 12;
         }
+        let mut adj = m + *cur_oct;
         if snap_audio {
             let rel = (adj - tonic_pc).rem_euclid(12);
             if !allowed_rel.contains(&rel) {
@@ -491,29 +532,22 @@ fn build_chorale_from_midi_pairs(
         adj
     };
 
-    let mut beats: Vec<SopranoBeat> = raw
-        .iter()
-        .enumerate()
-        .map(|(idx, &(m, weak_m, tied))| {
-            let strong_m = clamp_pitch(m);
-            let weak_p = weak_m.map(|wm| Pitch::from_midi(clamp_pitch(wm), flats));
-            // For MIDI files, place fermata at the final beat OR right before a dramatic section
-            // register jump (>= 15 semitones in raw track) so CHORAL breathes cleanly between sections.
-            let section_break = !snap_audio
-                && idx + 1 < raw.len()
-                && (raw[idx + 1].0 - m).abs() >= 15;
-            let fermata = idx + 1 == raw.len()
-                || section_break
-                || (snap_audio && idx >= 7 && idx + 3 < raw.len() && (idx + 1) % 8 == 0);
-            SopranoBeat {
-                strong: Pitch::from_midi(strong_m, flats),
-                weak: weak_p,
-                tied_from_prev: tied,
-                fermata,
-                state_hint: SopranoStateHint::Normal,
-            }
-        })
-        .collect();
+    let mut beats: Vec<SopranoBeat> = Vec::with_capacity(raw.len());
+    for (idx, &(m, weak_m, tied)) in raw.iter().enumerate() {
+        let prev_oct = cur_oct;
+        let strong_m = track_pitch(m, &mut cur_oct);
+        let weak_p = weak_m.map(|wm| Pitch::from_midi(track_pitch(wm, &mut cur_oct), flats));
+        let oct_changed = idx > 0 && cur_oct != prev_oct;
+        let fermata = idx + 1 == raw.len()
+            || (snap_audio && idx >= 7 && idx + 3 < raw.len() && (idx + 1) % 8 == 0);
+        beats.push(SopranoBeat {
+            strong: Pitch::from_midi(strong_m, flats),
+            weak: weak_p,
+            tied_from_prev: tied && !oct_changed,
+            fermata,
+            state_hint: SopranoStateHint::Normal,
+        });
+    }
 
     // Only snap final cadence for noisy audio; keep clean MIDI notes completely faithful!
     if snap_audio && beats.len() >= 2 {
