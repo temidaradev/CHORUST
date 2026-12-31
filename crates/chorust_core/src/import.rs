@@ -345,7 +345,7 @@ fn build_chorale_from_midi_beats(title: &str, raw: &[(i16, bool)]) -> Result<Cho
         .enumerate()
         .map(|(idx, &(m, _is_gap))| {
             let mut adj = m + oct_shift;
-            while adj < 60 {
+            while adj < 64 {
                 adj += 12;
             }
             while adj > 79 {
@@ -381,27 +381,28 @@ fn build_chorale_from_midi_beats(title: &str, raw: &[(i16, bool)]) -> Result<Cho
         })
         .collect();
 
-    // Ensure penultimate & final beats can form a clean V->I cadence in the detected key
+    // Ensure penultimate & final beats fit a clean root-position V -> I triad cadence in the detected key
     if beats.len() >= 2 {
         let last_idx = beats.len() - 1;
         let last_rel = (beats[last_idx].strong.midi() - tonic_pc).rem_euclid(12);
         let third = if best_key.mode == Mode::Minor { 3 } else { 4 };
         if last_rel != 0 && last_rel != third && last_rel != 7 {
             let mut snap = beats[last_idx].strong.midi() - last_rel;
-            if snap < 60 {
+            if snap < 64 {
                 snap += 12;
             }
             beats[last_idx].strong = Pitch::from_midi(snap, flats);
         }
         beats[last_idx].fermata = true;
 
-        // Ensure penultimate beat fits dominant V (scale degrees 5, 7, 2, or 4)
+        let last_rel = (beats[last_idx].strong.midi() - tonic_pc).rem_euclid(12);
+        // Penultimate beat must belong to V triad (degrees 2, 5, or 7 -> semitones 2, 7, 11)
         let pen_idx = last_idx - 1;
         let pen_rel = (beats[pen_idx].strong.midi() - tonic_pc).rem_euclid(12);
-        if !matches!(pen_rel, 2 | 5 | 7 | 11) {
+        if !matches!(pen_rel, 2 | 7 | 11) {
             let target_rel = if last_rel == 0 { 2 } else { 7 };
             let mut snap = beats[last_idx].strong.midi() - last_rel + target_rel;
-            while snap < 60 {
+            while snap < 64 {
                 snap += 12;
             }
             while snap > 79 {

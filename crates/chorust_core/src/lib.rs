@@ -123,5 +123,29 @@ mod tests {
         let imported = import_midi_bytes(&midi, "Roundtrip").expect("MIDI import failed");
         let reharm = harmonize(&imported, &ChoralConfig::default()).expect("re-harmonize imported MIDI failed");
         assert!(!reharm.skeleton.is_empty());
+
+        // Wild chromatic/pop melody must ALWAYS harmonize cleanly (no 80k backtrack crash)
+        let wild_midis = [64, 65, 66, 75, 61, 78, 70, 63, 73, 68, 62, 67];
+        let wild = ChoraleInput {
+            title: "Wild Chromatic".into(),
+            choral_no: 0,
+            anacrusis: false,
+            tonic_pitch: Pitch::from_midi(60, false),
+            key: Key::C_MAJOR,
+            fund_prog: FundamentalProgression::Fifth,
+            beats: wild_midis
+                .iter()
+                .enumerate()
+                .map(|(i, &m)| SopranoBeat {
+                    strong: Pitch::from_midi(m, false),
+                    weak: None,
+                    tied_from_prev: false,
+                    fermata: i + 1 == wild_midis.len(),
+                    state_hint: SopranoStateHint::Normal,
+                })
+                .collect(),
+        };
+        let wild_res = harmonize(&wild, &ChoralConfig::default()).expect("wild chromatic melody failed");
+        assert_eq!(wild_res.skeleton.len(), wild_midis.len());
     }
 }
