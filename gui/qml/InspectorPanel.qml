@@ -2,19 +2,15 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-Rectangle {
+// Classic Win95 / Motif Tabbed Notebook Inspector (6 CHORAL Viewpoints)
+Item {
     id: panel
-    color: "#161a22"
-    border.color: "#2b3240"
-    border.width: 1
-
-    readonly property color colAccent: "#e5c07b"
-    readonly property color colCard: "#1d222c"
-    readonly property color colBorder: "#2b3240"
-    readonly property color colText: "#e6edf3"
-    readonly property color colMuted: "#8b949e"
-
     property int activeTab: 0
+
+    readonly property color colFace: "#d4d0c8"
+    readonly property color colLight: "#ffffff"
+    readonly property color colShadow: "#808080"
+    readonly property color colDark: "#404040"
 
     function currentBeatObj() {
         let skel = backend.state.skeleton
@@ -24,322 +20,320 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 10
+        spacing: 0
 
-        // Panel title
-        Text {
-            text: "CHORAL 6-Viewpoint Inspector"
-            color: colAccent
-            font.bold: true
-            font.pixelSize: 13
-            font.letterSpacing: 0.6
-        }
-
-        // Tab Bar
-        RowLayout {
+        // Folder tab strip
+        Row {
+            id: tabRow
             Layout.fillWidth: true
-            spacing: 4
+            spacing: 2
+            z: 2
+
             Repeater {
                 model: ["Beat & Stats", "Rules & Audit", "Schenker"]
                 delegate: Rectangle {
                     required property string modelData
                     required property int index
-                    Layout.fillWidth: true
-                    height: 30; radius: 6
-                    color: panel.activeTab === index ? "#2b3548" : colCard
-                    border.color: panel.activeTab === index ? colAccent : colBorder
+                    property bool selected: panel.activeTab === index
+                    width: tabTxt.implicitWidth + 20
+                    height: selected ? 24 : 21
+                    y: selected ? 0 : 3
+                    color: colFace
+
+                    Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: colLight }
+                    Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.bottom: parent.bottom; width: 1; color: colLight }
+                    Rectangle { anchors.top: parent.top; anchors.right: parent.right; anchors.bottom: parent.bottom; width: 1; color: colDark }
+                    Rectangle { anchors.top: parent.top; anchors.right: parent.right; anchors.rightMargin: 1; anchors.bottom: parent.bottom; width: 1; color: colShadow }
+
                     Text {
+                        id: tabTxt
                         anchors.centerIn: parent
                         text: modelData
-                        color: panel.activeTab === index ? colAccent : colMuted
+                        color: "#000000"
+                        font.family: "sans-serif"
                         font.pixelSize: 11
-                        font.bold: panel.activeTab === index
+                        font.bold: selected
                     }
+
                     MouseArea { anchors.fill: parent; onClicked: panel.activeTab = index }
                 }
             }
         }
 
-        // Tab 0: Selected Beat + Search Stats
-        ScrollView {
+        // Raised notebook page frame
+        Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: panel.activeTab === 0
-            clip: true
+            color: colFace
 
-            ColumnLayout {
-                width: panel.width - 28
-                spacing: 10
+            Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: colLight }
+            Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.bottom: parent.bottom; width: 1; color: colLight }
+            Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: colDark }
+            Rectangle { anchors.top: parent.top; anchors.right: parent.right; anchors.bottom: parent.bottom; width: 1; color: colDark }
+            Rectangle { anchors.bottom: parent.bottom; anchors.bottomMargin: 1; anchors.left: parent.left; anchors.leftMargin: 1; anchors.right: parent.right; anchors.rightMargin: 1; height: 1; color: colShadow }
+            Rectangle { anchors.top: parent.top; anchors.topMargin: 1; anchors.right: parent.right; anchors.rightMargin: 1; anchors.bottom: parent.bottom; anchors.bottomMargin: 1; width: 1; color: colShadow }
 
-                // Search statistics card
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: statsCol.implicitHeight + 20
-                    radius: 8; color: colCard; border.color: colBorder
+            // TAB 0: Beat & Search Metrics
+            ScrollView {
+                anchors.fill: parent
+                anchors.margins: 8
+                visible: panel.activeTab === 0
+                clip: true
 
-                    ColumnLayout {
-                        id: statsCol
-                        anchors.fill: parent; anchors.margins: 10; spacing: 6
+                ColumnLayout {
+                    width: panel.width - 24
+                    spacing: 8
 
-                        Text { text: "SEARCH & FILL-IN METRICS"; color: colMuted; font.pixelSize: 10; font.bold: true }
-
+                    // Classic etched group box: Solver Metrics
+                    Text { text: "CHORAL Solver Metrics"; color: "#000000"; font.family: "sans-serif"; font.pixelSize: 11; font.bold: true }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: statGrid.implicitHeight + 12
+                        color: "#ffffff"
+                        border.color: colDark
                         GridLayout {
-                            Layout.fillWidth: true
-                            columns: 2
-                            rowSpacing: 4; columnSpacing: 8
+                            id: statGrid
+                            anchors.fill: parent; anchors.margins: 6
+                            columns: 2; rowSpacing: 3; columnSpacing: 8
 
-                            Text { text: "Solve time:"; color: colMuted; font.pixelSize: 11 }
+                            Text { text: "Elapsed:"; color: "#444444"; font.family: "monospace"; font.pixelSize: 11 }
                             Text {
-                                text: (backend.state.elapsedMs !== undefined ? Number(backend.state.elapsedMs).toFixed(2) + " ms" : "—")
-                                color: colAccent; font.pixelSize: 11; font.bold: true
+                                text: backend.state.elapsedMs !== undefined ? (Number(backend.state.elapsedMs).toFixed(2) + " ms") : "-"
+                                color: "#000080"; font.family: "monospace"; font.pixelSize: 11; font.bold: true
                             }
-
-                            Text { text: "Search nodes:"; color: colMuted; font.pixelSize: 11 }
-                            Text {
-                                text: backend.state.stats ? ("" + backend.state.stats.nodesExplored) : "—"
-                                color: colText; font.pixelSize: 11
-                            }
-
-                            Text { text: "Backtracks:"; color: colMuted; font.pixelSize: 11 }
-                            Text {
-                                text: backend.state.stats ? ("" + backend.state.stats.backtracks) : "—"
-                                color: colText; font.pixelSize: 11
-                            }
-
-                            Text { text: "Candidates tested:"; color: colMuted; font.pixelSize: 11 }
-                            Text {
-                                text: backend.state.stats ? ("" + backend.state.stats.candidatesGenerated) : "—"
-                                color: colText; font.pixelSize: 11
-                            }
-
-                            Text { text: "Fill-in ornaments:"; color: colMuted; font.pixelSize: 11 }
+                            Text { text: "Nodes:"; color: "#444444"; font.family: "monospace"; font.pixelSize: 11 }
+                            Text { text: backend.state.stats ? ("" + backend.state.stats.nodesExplored) : "-"; color: "#000000"; font.family: "monospace"; font.pixelSize: 11 }
+                            Text { text: "Backtracks:"; color: "#444444"; font.family: "monospace"; font.pixelSize: 11 }
+                            Text { text: backend.state.stats ? ("" + backend.state.stats.backtracks) : "-"; color: "#000000"; font.family: "monospace"; font.pixelSize: 11 }
+                            Text { text: "Candidates:"; color: "#444444"; font.family: "monospace"; font.pixelSize: 11 }
+                            Text { text: backend.state.stats ? ("" + backend.state.stats.candidatesGenerated) : "-"; color: "#000000"; font.family: "monospace"; font.pixelSize: 11 }
+                            Text { text: "Fill-In:"; color: "#444444"; font.family: "monospace"; font.pixelSize: 11 }
                             Text {
                                 text: backend.state.stats
                                     ? (backend.state.stats.passingNotes + " pass, " + backend.state.stats.suspensions + " susp, " + backend.state.stats.neighborNotes + " neigh")
-                                    : "—"
-                                color: "#a6e3a1"; font.pixelSize: 11
+                                    : "-"
+                                color: "#0b5d1e"; font.family: "monospace"; font.pixelSize: 11
                             }
                         }
                     }
-                }
 
-                // Selected beat card
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: beatCol.implicitHeight + 20
-                    radius: 8; color: colCard; border.color: colBorder
-
-                    ColumnLayout {
-                        id: beatCol
-                        anchors.fill: parent; anchors.margins: 10; spacing: 8
-                        property var beat: panel.currentBeatObj()
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Text {
-                                text: "BEAT #" + (backend.selectedBeat + 1)
-                                color: colMuted; font.pixelSize: 10; font.bold: true
-                            }
-                            Item { Layout.fillWidth: true }
-                            Text {
-                                text: beatCol.beat ? beatCol.beat.roman : "—"
-                                color: colAccent; font.pixelSize: 15; font.bold: true
-                            }
+                    // Selected Beat Voicing
+                    property var beat: panel.currentBeatObj()
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            text: "Selected Beat #" + (backend.selectedBeat + 1)
+                            color: "#000000"; font.family: "sans-serif"; font.pixelSize: 11; font.bold: true
                         }
+                        Item { Layout.fillWidth: true }
+                        Text {
+                            text: parent.parent.beat ? parent.parent.beat.roman : "-"
+                            color: "#7a1212"; font.family: "serif"; font.pixelSize: 15; font.bold: true
+                        }
+                    }
 
-                        // SATB voicing chips
-                        GridLayout {
-                            Layout.fillWidth: true
-                            columns: 4; columnSpacing: 6
-                            Repeater {
-                                model: [
-                                    { n: "Sop", i: 3, c: "#f2cdcd" },
-                                    { n: "Alto", i: 2, c: "#89b4fa" },
-                                    { n: "Tenor", i: 1, c: "#a6e3a1" },
-                                    { n: "Bass", i: 0, c: "#fab387" }
-                                ]
-                                delegate: Rectangle {
-                                    required property var modelData
-                                    Layout.fillWidth: true; height: 42; radius: 6
-                                    color: "#151922"; border.color: modelData.c
-                                    Column {
-                                        anchors.centerIn: parent
-                                        Text {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            text: modelData.n; color: modelData.c; font.pixelSize: 9
-                                        }
-                                        Text {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            text: (beatCol.beat && beatCol.beat.names) ? beatCol.beat.names[modelData.i] : "—"
-                                            color: colText; font.bold: true; font.pixelSize: 13
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: beatCol.implicitHeight + 12
+                        color: "#ffffff"
+                        border.color: colDark
+
+                        ColumnLayout {
+                            id: beatCol
+                            anchors.fill: parent; anchors.margins: 6; spacing: 6
+                            property var beat: panel.currentBeatObj()
+
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: 4; columnSpacing: 4
+                                Repeater {
+                                    model: [
+                                        { n: "SOP", i: 3, c: "#111111" },
+                                        { n: "ALT", i: 2, c: "#003388" },
+                                        { n: "TEN", i: 1, c: "#0b5d1e" },
+                                        { n: "BAS", i: 0, c: "#7a1212" }
+                                    ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        Layout.fillWidth: true; height: 38
+                                        color: "#fbf8ef"; border.color: "#808080"
+                                        Column {
+                                            anchors.centerIn: parent
+                                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.n; color: modelData.c; font.family: "monospace"; font.pixelSize: 9; font.bold: true }
+                                            Text {
+                                                anchors.horizontalCenter: parent.horizontalCenter
+                                                text: (beatCol.beat && beatCol.beat.names) ? beatCol.beat.names[modelData.i] : "-"
+                                                color: "#000000"; font.family: "monospace"; font.pixelSize: 12; font.bold: true
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        Text {
-                            text: beatCol.beat ? ("Heuristic score: " + beatCol.beat.score + (beatCol.beat.fermata ? "  ·  Fermata cadence" : "")) : ""
-                            color: colMuted; font.pixelSize: 11
+                            Text {
+                                text: beatCol.beat ? ("Score: " + beatCol.beat.score + (beatCol.beat.fermata ? "  [FERMATA CADENCE]" : "")) : ""
+                                color: "#333333"; font.family: "monospace"; font.pixelSize: 10
+                            }
                         }
+                    }
 
-                        // Active heuristics fired on this beat
-                        Text { text: "ACTIVE RC12628 HEURISTICS"; color: colMuted; font.pixelSize: 10; font.bold: true }
-                        Repeater {
-                            model: (beatCol.beat && beatCol.beat.heuristics) ? beatCol.beat.heuristics : []
-                            delegate: Rectangle {
-                                required property string modelData
-                                Layout.fillWidth: true
-                                implicitHeight: hText.implicitHeight + 10
-                                radius: 5; color: "#141821"; border.color: "#252c3b"
-                                Text {
-                                    id: hText
-                                    anchors.fill: parent; anchors.margins: 5
-                                    text: "• " + modelData
-                                    color: colText; font.pixelSize: 11; wrapMode: Text.WordWrap
+                    // Active RC12628 heuristics
+                    Text { text: "Active RC 12628 Heuristics (§1.1.7)"; color: "#000000"; font.family: "sans-serif"; font.pixelSize: 11; font.bold: true }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: Math.max(80, hCol.implicitHeight + 12)
+                        color: "#ffffff"
+                        border.color: colDark
+                        ColumnLayout {
+                            id: hCol
+                            anchors.fill: parent; anchors.margins: 6; spacing: 3
+                            property var beat: panel.currentBeatObj()
+                            Repeater {
+                                model: (hCol.beat && hCol.beat.heuristics) ? hCol.beat.heuristics : []
+                                delegate: Text {
+                                    required property string modelData
+                                    Layout.fillWidth: true
+                                    text: "* " + modelData
+                                    color: "#111111"
+                                    font.family: "monospace"; font.pixelSize: 10
+                                    wrapMode: Text.WordWrap
                                 }
                             }
                         }
                     }
                 }
             }
-        }
 
-        // Tab 1: Constraint rejections & Time-Slice / Melodic String Audit
-        ScrollView {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: panel.activeTab === 1
-            clip: true
+            // TAB 1: Rules & Counterpoint Audit
+            ScrollView {
+                anchors.fill: parent
+                anchors.margins: 8
+                visible: panel.activeTab === 1
+                clip: true
 
-            ColumnLayout {
-                width: panel.width - 28
-                spacing: 10
+                ColumnLayout {
+                    width: panel.width - 24
+                    spacing: 8
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: auditCol.implicitHeight + 20
-                    radius: 8; color: colCard; border.color: colBorder
-
-                    ColumnLayout {
-                        id: auditCol
-                        anchors.fill: parent; anchors.margins: 10; spacing: 6
-                        Text { text: "VIEWS 3–5 VERIFICATION AUDIT"; color: colMuted; font.pixelSize: 10; font.bold: true }
-                        Repeater {
-                            model: backend.state.audit || []
-                            delegate: Text {
-                                required property string modelData
-                                Layout.fillWidth: true
-                                text: modelData
-                                color: modelData.indexOf("0 parallel 5ths, 0 parallel 8ves, 0 voice crossings") >= 0 ? "#a6e3a1" : colText
-                                font.pixelSize: 11
-                                wrapMode: Text.WordWrap
+                    Text { text: "Views 3–5 Verification Audit"; color: "#000000"; font.family: "sans-serif"; font.pixelSize: 11; font.bold: true }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: audCol.implicitHeight + 12
+                        color: "#ffffff"; border.color: colDark
+                        ColumnLayout {
+                            id: audCol
+                            anchors.fill: parent; anchors.margins: 6; spacing: 4
+                            Repeater {
+                                model: backend.state.audit || []
+                                delegate: Text {
+                                    required property string modelData
+                                    Layout.fillWidth: true
+                                    text: modelData
+                                    color: modelData.indexOf("0 parallel 5ths, 0 parallel 8ves, 0 voice crossings") >= 0 ? "#0b5d1e" : "#111111"
+                                    font.family: "monospace"; font.pixelSize: 10
+                                    wrapMode: Text.WordWrap
+                                }
                             }
                         }
                     }
-                }
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: rejCol.implicitHeight + 20
-                    radius: 8; color: colCard; border.color: colBorder
-
-                    ColumnLayout {
-                        id: rejCol
-                        anchors.fill: parent; anchors.margins: 10; spacing: 6
-                        Text { text: "HARD CONSTRAINT PRUNING (RC12628 §1.1.6)"; color: colMuted; font.pixelSize: 10; font.bold: true }
-
-                        Repeater {
-                            model: (backend.state.stats && backend.state.stats.rejections) ? backend.state.stats.rejections : []
-                            delegate: RowLayout {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                Text {
-                                    text: modelData.rule
-                                    color: colText; font.pixelSize: 11; font.family: "monospace"
-                                    Layout.fillWidth: true; elide: Text.ElideRight
-                                }
-                                Text {
-                                    text: "" + modelData.count
-                                    color: "#f38ba8"; font.pixelSize: 11; font.bold: true
+                    Text { text: "Hard Constraint Rejections (RC 12628 §1.1.6)"; color: "#000000"; font.family: "sans-serif"; font.pixelSize: 11; font.bold: true }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: rejCol.implicitHeight + 12
+                        color: "#ffffff"; border.color: colDark
+                        ColumnLayout {
+                            id: rejCol
+                            anchors.fill: parent; anchors.margins: 6; spacing: 3
+                            Repeater {
+                                model: (backend.state.stats && backend.state.stats.rejections) ? backend.state.stats.rejections : []
+                                delegate: RowLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    Text {
+                                        text: modelData.rule
+                                        color: "#111111"; font.family: "monospace"; font.pixelSize: 10
+                                        Layout.fillWidth: true; elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        text: "" + modelData.count
+                                        color: "#990000"; font.family: "monospace"; font.pixelSize: 10; font.bold: true
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
 
-        // Tab 2: View 6 — Schenkerian Analysis
-        ScrollView {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: panel.activeTab === 2
-            clip: true
+            // TAB 2: View 6 Schenkerian Parser Output
+            ScrollView {
+                anchors.fill: parent
+                anchors.margins: 8
+                visible: panel.activeTab === 2
+                clip: true
 
-            ColumnLayout {
-                width: panel.width - 28
-                spacing: 10
+                ColumnLayout {
+                    width: panel.width - 24
+                    spacing: 8
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: schSum.implicitHeight + 20
-                    radius: 8; color: colCard; border.color: colBorder
-
-                    ColumnLayout {
-                        id: schSum
-                        anchors.fill: parent; anchors.margins: 10; spacing: 6
-                        Text { text: "VIEW 6 — SCHENKERIAN PARSER (RC12628 §2.2)"; color: colMuted; font.pixelSize: 10; font.bold: true }
-                        Repeater {
-                            model: (backend.state.schenker && backend.state.schenker.summary) ? backend.state.schenker.summary : []
-                            delegate: Text {
-                                required property string modelData
-                                Layout.fillWidth: true
-                                text: modelData
-                                color: colText; font.pixelSize: 11; wrapMode: Text.WordWrap
+                    Text { text: "View 6 — Schenkerian Parser (RC 12628 §2.2)"; color: "#000000"; font.family: "sans-serif"; font.pixelSize: 11; font.bold: true }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: schCol.implicitHeight + 12
+                        color: "#ffffff"; border.color: colDark
+                        ColumnLayout {
+                            id: schCol
+                            anchors.fill: parent; anchors.margins: 6; spacing: 4
+                            Repeater {
+                                model: (backend.state.schenker && backend.state.schenker.summary) ? backend.state.schenker.summary : []
+                                delegate: Text {
+                                    required property string modelData
+                                    Layout.fillWidth: true
+                                    text: modelData
+                                    color: "#111111"; font.family: "monospace"; font.pixelSize: 10
+                                    wrapMode: Text.WordWrap
+                                }
                             }
                         }
                     }
-                }
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: descCol.implicitHeight + 20
-                    radius: 8; color: colCard; border.color: colBorder
-
-                    ColumnLayout {
-                        id: descCol
-                        anchors.fill: parent; anchors.margins: 10; spacing: 4
-                        Text { text: "DESCANT (SOPRANO) SLURS"; color: "#f2cdcd"; font.pixelSize: 10; font.bold: true }
-                        Repeater {
-                            model: (backend.state.schenker && backend.state.schenker.descantSlurs) ? backend.state.schenker.descantSlurs : []
-                            delegate: Text {
-                                required property var modelData
-                                text: modelData.label + "  [lvl " + modelData.level + "]"
-                                color: modelData.kind === "urlinie" ? colAccent : colText
-                                font.pixelSize: 11; font.family: "monospace"
+                    Text { text: "Descant (Soprano) Parse Symbols"; color: "#000000"; font.family: "sans-serif"; font.pixelSize: 11; font.bold: true }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: descCol.implicitHeight + 12
+                        color: "#ffffff"; border.color: colDark
+                        ColumnLayout {
+                            id: descCol
+                            anchors.fill: parent; anchors.margins: 6; spacing: 2
+                            Repeater {
+                                model: (backend.state.schenker && backend.state.schenker.descantSlurs) ? backend.state.schenker.descantSlurs : []
+                                delegate: Text {
+                                    required property var modelData
+                                    text: modelData.label + "  [level=" + modelData.level + "]"
+                                    color: modelData.kind === "urlinie" ? "#990000" : "#003388"
+                                    font.family: "monospace"; font.pixelSize: 10
+                                }
                             }
                         }
                     }
-                }
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: bassCol.implicitHeight + 20
-                    radius: 8; color: colCard; border.color: colBorder
-
-                    ColumnLayout {
-                        id: bassCol
-                        anchors.fill: parent; anchors.margins: 10; spacing: 4
-                        Text { text: "BASS (BASSBRECHUNG) SLURS"; color: "#fab387"; font.pixelSize: 10; font.bold: true }
-                        Repeater {
-                            model: (backend.state.schenker && backend.state.schenker.bassSlurs) ? backend.state.schenker.bassSlurs : []
-                            delegate: Text {
-                                required property var modelData
-                                text: modelData.label + "  [lvl " + modelData.level + "]"
-                                color: (modelData.kind === "td" || modelData.kind === "dt") ? colAccent : colText
-                                font.pixelSize: 11; font.family: "monospace"
+                    Text { text: "Bass (Bassbrechung) Parse Symbols"; color: "#000000"; font.family: "sans-serif"; font.pixelSize: 11; font.bold: true }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: bassCol.implicitHeight + 12
+                        color: "#ffffff"; border.color: colDark
+                        ColumnLayout {
+                            id: bassCol
+                            anchors.fill: parent; anchors.margins: 6; spacing: 2
+                            Repeater {
+                                model: (backend.state.schenker && backend.state.schenker.bassSlurs) ? backend.state.schenker.bassSlurs : []
+                                delegate: Text {
+                                    required property var modelData
+                                    text: modelData.label + "  [level=" + modelData.level + "]"
+                                    color: (modelData.kind === "td" || modelData.kind === "dt") ? "#990000" : "#553311"
+                                    font.family: "monospace"; font.pixelSize: 10
+                                }
                             }
                         }
                     }

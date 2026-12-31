@@ -16,6 +16,8 @@ qt_add_qml_module(chorust-gui
         qml/ScoreCanvas.qml
         qml/InspectorPanel.qml
         qml/SolfegeDialog.qml
+        qml/ClassicButton.qml
+        qml/ClassicCheckBox.qml
 )
 
 target_link_libraries(chorust-gui PRIVATE
