@@ -36,7 +36,7 @@ pub fn import_any_file(path: &Path) -> Result<ChoraleInput, String> {
     }
 }
 
-/// Pure-Rust Standard MIDI File (SMF Format 0/1) melody extractor.
+/// Pure-Rust Standard MIDI File (SMF Format 0/1) lead-melody extractor preserving eighth-note rhythms.
 pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, String> {
     if data.len() < 14 || &data[0..4] != b"MThd" {
         return Err("Not a valid Standard MIDI file (missing MThd)".into());
@@ -46,8 +46,8 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
         return Err("Unsupported SMPTE MIDI timing".into());
     }
 
-    // Collect (start_tick, duration_tick, pitch) across all tracks (take highest voice per beat)
-    let mut notes: Vec<(u32, u32, u8)> = Vec::new();
+    // Parse each track separately so we can pick the true lead melody track (not bass/chords).
+    let mut track_notes: Vec<Vec<(u32, u32, u8)>> = Vec::new();
     let mut pos = 8 + u32::from_be_bytes([data[4], data[5], data[6], data[7]]) as usize;
 
     while pos + 8 <= data.len() {
@@ -60,6 +60,7 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
         let mut tick = 0u32;
         let mut running_status = 0u8;
         let mut active: [Option<u32>; 128] = [None; 128];
+        let mut notes: Vec<(u32, u32, u8)> = Vec::new();
 
         while p < trk_end {
             let Some((delta, next_p)) = read_vlq(data, p, trk_end) else { break };
@@ -104,7 +105,7 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
                 0xC0 | 0xD0 => p = (p + 1).min(trk_end),
                 0xF0 => {
                     if status == 0xFF && p < trk_end {
-                        p += 1; // meta type
+                        p += 1;
                         if let Some((mlen, np)) = read_vlq(data, p, trk_end) {
                             p = (np + mlen as usize).min(trk_end);
                         } else {
@@ -119,35 +120,89 @@ pub fn import_midi_bytes(data: &[u8], title: &str) -> Result<ChoraleInput, Strin
                 _ => break,
             }
         }
+        if !notes.is_empty() {
+            track_notes.push(notes);
+        }
         pos = trk_end;
     }
 
-    if notes.is_empty() {
+    if track_notes.is_empty() {
         return Err("No melodic notes found in MIDI file".into());
     }
+
+    // Score each track to select the lead melody: prefer tracks that start near the beginning,
+    // sit in soprano/melody register (>= 60), and have substantial note count.
+    let global_first = track_notes
+        .iter()
+        .filter_map(|t| t.iter().map(|&(st, _, _)| st).min())
+        .min()
+        .unwrap_or(0);
+
+    let best_track = track_notes
+        .iter()
+        .max_by_key(|t| {
+            let first = t.iter().map(|&(st, _, _)| st).min().unwrap_or(u32::MAX);
+            let avg_pitch = t.iter().map(|&(_, _, n)| n as i64).sum::<i64>() / (t.len() as i64);
+            let starts_early: i64 = if first <= global_first + division * 4 { 400 } else { 0 };
+            let enough_notes: i64 = if t.len() >= 16 { 200 } else { t.len() as i64 * 10 };
+            starts_early + enough_notes + avg_pitch * 4
+        })
+        .unwrap();
+
+    let mut notes = best_track.clone();
     notes.sort_by_key(|&(st, _, n)| (st, std::cmp::Reverse(n)));
     let first_tick = notes[0].0;
     let max_tick = notes.iter().map(|&(st, d, _)| st + d).max().unwrap_or(division);
     let total_beats = (((max_tick - first_tick) + division / 2) / division).clamp(4, 48) as usize;
+    let half_div = (division / 2).max(1);
 
-    // Sample the highest sounding note on each quarterbeat (skyline soprano extraction)
-    let mut midi_seq: Vec<(i16, bool)> = Vec::with_capacity(total_beats);
-    let mut last_pitch = 72i16;
+    // Sample BOTH strong (.00) and weak (.50) eighth-note slots so melodies like Fallen Down keep every eighth note!
+    let mut pairs: Vec<(i16, Option<i16>, bool)> = Vec::with_capacity(total_beats);
+    let mut last_pitch = notes[0].2 as i16;
     for b in 0..total_beats {
-        let t = first_tick + (b as u32) * division + division / 8;
-        let top = notes
+        let t0 = first_tick + (b as u32) * division;
+        let t1 = t0 + half_div;
+
+        // Strong eighth: prefer note attacking near t0, else highest note sounding at t0
+        let strong_attack = notes
             .iter()
-            .filter(|&&(st, d, _)| st <= t && t < st + d)
+            .filter(|&&(st, _, _)| st >= t0.saturating_sub(half_div / 4) && st < t0 + half_div / 2)
             .map(|&(_, _, n)| n as i16)
             .max();
-        let is_gap = top.is_none();
-        if let Some(p) = top {
-            last_pitch = p;
+        let strong_hold = notes
+            .iter()
+            .filter(|&&(st, d, _)| st <= t0 + half_div / 8 && t0 + half_div / 8 < st + d)
+            .map(|&(_, _, n)| n as i16)
+            .max();
+        let (strong, tied) = match strong_attack {
+            Some(p) => {
+                last_pitch = p;
+                (p, false)
+            }
+            None => match strong_hold {
+                Some(p) => {
+                    let is_tie = p == last_pitch && b > 0;
+                    last_pitch = p;
+                    (p, is_tie)
+                }
+                None => (last_pitch, true),
+            },
+        };
+
+        // Weak eighth: check if a new note attacks on the off-beat half-beat (t1)
+        let weak_attack = notes
+            .iter()
+            .filter(|&&(st, _, _)| st >= t1.saturating_sub(half_div / 4) && st < t1 + half_div / 2)
+            .map(|&(_, _, n)| n as i16)
+            .max();
+        if let Some(wp) = weak_attack {
+            last_pitch = wp;
         }
-        midi_seq.push((last_pitch, is_gap));
+        let weak = weak_attack.filter(|&wp| wp != strong);
+        pairs.push((strong, weak, tied));
     }
 
-    build_chorale_from_midi_beats(title, &midi_seq)
+    build_chorale_from_midi_pairs(title, &pairs, false)
 }
 
 fn read_vlq(data: &[u8], mut p: usize, end: usize) -> Option<(u32, usize)> {
@@ -234,7 +289,8 @@ fn import_audio_file(path: &Path, title: &str) -> Result<ChoraleInput, String> {
         }
     }
 
-    build_chorale_from_midi_beats(title, &seq)
+    let pairs: Vec<(i16, Option<i16>, bool)> = seq.into_iter().map(|(m, gap)| (m, None, gap)).collect();
+    build_chorale_from_midi_pairs(title, &pairs, true)
 }
 
 /// Compact YIN fundamental frequency estimator (de Cheveigné & Kawahara, 2002) for 110–1100 Hz.
@@ -291,20 +347,26 @@ fn yin_pitch(frame: &[f32], sr: f32) -> Option<f32> {
     Some(sr / t_f)
 }
 
-/// Detect key (Krumhansl-Schmuckler), fold octave into Soprano range (C4..G5),
-/// snap extreme outliers to scale, mark phrase fermatas, and return a `ChoraleInput`.
-fn build_chorale_from_midi_beats(title: &str, raw: &[(i16, bool)]) -> Result<ChoraleInput, String> {
+/// Detect key (Krumhansl-Schmuckler), fold octave only if outside Soprano range (C4..A5),
+/// preserve exact MIDI pitches + eighth notes (snap noisy audio only when `snap_audio` is true).
+fn build_chorale_from_midi_pairs(
+    title: &str,
+    raw: &[(i16, Option<i16>, bool)],
+    snap_audio: bool,
+) -> Result<ChoraleInput, String> {
     if raw.len() < 2 {
         return Err("Extracted melody has fewer than 2 beats".into());
     }
 
-    // Krumhansl-Schmuckler tonal profiles
     const MAJ_P: [f32; 12] = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
     const MIN_P: [f32; 12] = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 
     let mut hist = [0.0f32; 12];
-    for &(m, _) in raw {
+    for &(m, w, _) in raw {
         hist[m.rem_euclid(12) as usize] += 1.0;
+        if let Some(wm) = w {
+            hist[wm.rem_euclid(12) as usize] += 0.6;
+        }
     }
     let last_pc = raw.last().unwrap().0.rem_euclid(12) as usize;
 
@@ -317,7 +379,7 @@ fn build_chorale_from_midi_beats(title: &str, raw: &[(i16, bool)]) -> Result<Cho
                 score += hist[(pc as usize + k) % 12] * prof[k];
             }
             if pc as usize == last_pc {
-                score *= 1.12; // strong cadence-on-tonic prior
+                score *= 1.10;
             }
             if score > best_corr {
                 best_corr = score;
@@ -326,32 +388,32 @@ fn build_chorale_from_midi_beats(title: &str, raw: &[(i16, bool)]) -> Result<Cho
         }
     }
 
-    // Fold octave so median sits cleanly around A4..D5 (MIDI 69..74)
-    let mut sorted: Vec<i16> = raw.iter().map(|&(m, _)| m).collect();
+    // Only shift octave if the melody median sits outside comfortable Soprano range (E4..G5)
+    let mut sorted: Vec<i16> = raw.iter().map(|&(m, _, _)| m).collect();
     sorted.sort_unstable();
     let median = sorted[sorted.len() / 2];
-    let oct_shift = ((71 - median) as f32 / 12.0).round() as i16 * 12;
+    let oct_shift = if (66..=79).contains(&median) {
+        0
+    } else {
+        ((72 - median) as f32 / 12.0).round() as i16 * 12
+    };
 
     let flats = best_key.prefers_flats();
     let tonic_pc = best_key.tonic_pc() as i16;
-    // Scale intervals for snapping noisy audio/MIDI pitches onto the detected key (with harmonic 7th in minor)
     let allowed_rel: &[i16] = match best_key.mode {
         Mode::Major => &[0, 2, 4, 5, 7, 9, 11],
         Mode::Minor => &[0, 2, 3, 5, 7, 8, 10, 11],
     };
 
-    let mut beats: Vec<SopranoBeat> = raw
-        .iter()
-        .enumerate()
-        .map(|(idx, &(m, _is_gap))| {
-            let mut adj = m + oct_shift;
-            while adj < 64 {
-                adj += 12;
-            }
-            while adj > 79 {
-                adj -= 12;
-            }
-            // Quantize out-of-scale pitch jitter (common in vocal/audio tracking) to nearest scale degree
+    let clamp_pitch = |m: i16| -> i16 {
+        let mut adj = m + oct_shift;
+        while adj < 62 {
+            adj += 12;
+        }
+        while adj > 81 {
+            adj -= 12;
+        }
+        if snap_audio {
             let rel = (adj - tonic_pc).rem_euclid(12);
             if !allowed_rel.contains(&rel) {
                 let best_off = allowed_rel
@@ -370,19 +432,31 @@ fn build_chorale_from_midi_beats(title: &str, raw: &[(i16, bool)]) -> Result<Cho
                 }
                 adj += delta;
             }
-            let fermata = idx + 1 == raw.len() || (idx >= 7 && idx + 3 < raw.len() && (idx + 1) % 8 == 0);
+        }
+        adj
+    };
+
+    let mut beats: Vec<SopranoBeat> = raw
+        .iter()
+        .enumerate()
+        .map(|(idx, &(m, weak_m, tied))| {
+            let strong_m = clamp_pitch(m);
+            let weak_p = weak_m.map(|wm| Pitch::from_midi(clamp_pitch(wm), flats));
+            // For MIDI files, only put fermata at the very end so we don't artificially pause mid-waltz
+            let fermata = idx + 1 == raw.len()
+                || (snap_audio && idx >= 7 && idx + 3 < raw.len() && (idx + 1) % 8 == 0);
             SopranoBeat {
-                strong: Pitch::from_midi(adj, flats),
-                weak: None,
-                tied_from_prev: false,
+                strong: Pitch::from_midi(strong_m, flats),
+                weak: weak_p,
+                tied_from_prev: tied,
                 fermata,
                 state_hint: SopranoStateHint::Normal,
             }
         })
         .collect();
 
-    // Ensure penultimate & final beats fit a clean root-position V -> I triad cadence in the detected key
-    if beats.len() >= 2 {
+    // Only snap final cadence for noisy audio; keep clean MIDI notes completely faithful!
+    if snap_audio && beats.len() >= 2 {
         let last_idx = beats.len() - 1;
         let last_rel = (beats[last_idx].strong.midi() - tonic_pc).rem_euclid(12);
         let third = if best_key.mode == Mode::Minor { 3 } else { 4 };
@@ -393,10 +467,7 @@ fn build_chorale_from_midi_beats(title: &str, raw: &[(i16, bool)]) -> Result<Cho
             }
             beats[last_idx].strong = Pitch::from_midi(snap, flats);
         }
-        beats[last_idx].fermata = true;
-
         let last_rel = (beats[last_idx].strong.midi() - tonic_pc).rem_euclid(12);
-        // Penultimate beat must belong to V triad (degrees 2, 5, or 7 -> semitones 2, 7, 11)
         let pen_idx = last_idx - 1;
         let pen_rel = (beats[pen_idx].strong.midi() - tonic_pc).rem_euclid(12);
         if !matches!(pen_rel, 2 | 7 | 11) {
@@ -410,6 +481,9 @@ fn build_chorale_from_midi_beats(title: &str, raw: &[(i16, bool)]) -> Result<Cho
             }
             beats[pen_idx].strong = Pitch::from_midi(snap, flats);
         }
+    }
+    if let Some(last) = beats.last_mut() {
+        last.fermata = true;
     }
 
     let tonic_pitch = Pitch::from_midi(60 + tonic_pc, flats);
