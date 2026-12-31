@@ -10,7 +10,7 @@ ApplicationWindow {
     height: 860
     minimumWidth: 1080
     minimumHeight: 680
-    title: "CHORUST — Bach Chorale Harmonizer (CHORAL Expert System)"
+    title: "CHORUST — Kemal Ebcioğlu's CHORAL Bach Chorale Harmonizer"
     color: "#11141a"
 
     property bool staffMode: false
@@ -60,6 +60,44 @@ ApplicationWindow {
         id: solfegeDialog
     }
 
+    Dialog {
+        id: aboutDialog
+        title: "About CHORUST & Kemal Ebcioğlu's CHORAL"
+        modal: true
+        standardButtons: Dialog.Ok
+        width: 540
+        anchors.centerIn: parent
+        background: Rectangle {
+            color: colSurface
+            border.color: colBorder
+            radius: 10
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                text: "CHORUST — Clean-Room Implementation of CHORAL"
+                color: colAccent
+                font.bold: true
+                font.pixelSize: 15
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "Based on the pioneering CHORAL expert system created by Dr. Kemal Ebcioğlu (S.U.N.Y. at Buffalo, 1986; IBM T.J. Watson Research Center, 1987–1990) for harmonizing four-part chorales in the style of J. S. Bach using multiple interlocking musical viewpoints, first-order predicate rules, priority-ranked heuristics, and intelligent backtracking."
+                color: colText
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "Original Papers (included in papers/):\n• K. Ebcioğlu, Report on the CHORAL Project (IBM Research Report RC 12628, 1987)\n• K. Ebcioğlu, An Expert System for Harmonizing Four-Part Chorales (Computer Music Journal, 1988)\n• K. Ebcioğlu, An Expert System for Harmonizing Chorales in the Style of J. S. Bach (Journal of Logic Programming, 1990)"
+                color: colMuted
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
+            }
+        }
+    }
+
     header: Rectangle {
         height: 98
         color: colSurface
@@ -94,7 +132,7 @@ ApplicationWindow {
                             font.letterSpacing: 1.5
                         }
                         Text {
-                            text: "Ebcioğlu CHORAL · 6 Viewpoints"
+                            text: "CHORAL by Dr. Kemal Ebcioğlu · 6 Viewpoints"
                             color: colMuted
                             font.pixelSize: 10
                         }
@@ -269,6 +307,21 @@ ApplicationWindow {
                     }
                     contentItem: Text {
                         text: parent.text; color: colText; font.pixelSize: 12
+                        leftPadding: 10; rightPadding: 10
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
+                Button {
+                    text: "About"
+                    Layout.preferredHeight: 32
+                    onClicked: aboutDialog.open()
+                    background: Rectangle {
+                        color: parent.hovered ? "#2c3445" : colPanel
+                        border.color: colBorder; radius: 6
+                    }
+                    contentItem: Text {
+                        text: parent.text; color: colAccent; font.pixelSize: 12
                         leftPadding: 10; rightPadding: 10
                         verticalAlignment: Text.AlignVCenter
                     }

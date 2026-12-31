@@ -1,8 +1,16 @@
 # CHORUST
 
-A clean-room **Rust** implementation of **Kemal Ebcioğlu's CHORAL** (1986–1988) rule-based expert system for harmonizing four-part chorales in the style of **Johann Sebastian Bach**, paired with a native **Qt6 / QML** desktop GUI.
+A clean-room **Rust** implementation of **Dr. Kemal Ebcioğlu's CHORAL** (1986–1988) rule-based expert system for harmonizing four-part chorales in the style of **Johann Sebastian Bach**, paired with a native **Qt6 / QML** desktop GUI.
 
+> **Credit:** CHORAL was conceived, designed, and built by **Dr. Kemal Ebcioğlu** (Ph.D. dissertation at S.U.N.Y. at Buffalo, 1986; expanded at IBM T.J. Watson Research Center, 1987–1990). His original papers documenting CHORAL's rules, viewpoints, and BSL language are included in [`papers/`](./papers/README.md).
+>
 > The previous GPU-accelerated x86-64 superoptimizer is preserved on the [`legacy-superoptimizer`](../../tree/legacy-superoptimizer) branch.
+
+## Original Papers Included ([`papers/`](./papers/README.md))
+
+- [`papers/RC12628.pdf`](./papers/RC12628.pdf) — K. Ebcioğlu, *Report on the CHORAL Project: An Expert System for Harmonizing Four-Part Chorales* (IBM Research Report RC 12628, 328 pp., 1987)
+- [`papers/Ebcioglu-CMJ88.pdf`](./papers/Ebcioglu-CMJ88.pdf) — K. Ebcioğlu, *An Expert System for Harmonizing Four-Part Chorales* (*Computer Music Journal*, 1988)
+- [`papers/Ebcioglu-JLP90.pdf`](./papers/Ebcioglu-JLP90.pdf) — K. Ebcioğlu, *An Expert System for Harmonizing Chorales in the Style of J. S. Bach* (*Journal of Logic Programming*, 1990)
 
 ## Architecture (6 Interlocking CHORAL Viewpoints)
 
