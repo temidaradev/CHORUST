@@ -25,7 +25,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "chrorust.h"
+#include "chorust.h"
 #include "superopt.hpp"
 
 namespace {
@@ -100,14 +100,14 @@ constexpr uint64_t kMaxLaunchThreads = 8ull * 1024ull * 1024ull;
 
 }  // namespace
 
-extern "C" int chrorust_gpu_init(char *name, size_t name_len) {
+extern "C" int chorust_gpu_init(char *name, size_t name_len) {
   std::lock_guard<std::mutex> lock(ctx_mutex());
   return init_locked(name, name_len);
 }
 
-extern "C" const char *chrorust_last_error(void) { return ctx().last_error.c_str(); }
+extern "C" const char *chorust_last_error(void) { return ctx().last_error.c_str(); }
 
-extern "C" int chrorust_search_gpu(const CrSearchParams *params,
+extern "C" int chorust_search_gpu(const CrSearchParams *params,
                                    const uint64_t *xs, const uint64_t *ys, const uint64_t *want,
                                    uint64_t *hits, CrSearchStats *stats) {
   std::lock_guard<std::mutex> lock(ctx_mutex());

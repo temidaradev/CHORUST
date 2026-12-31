@@ -1,4 +1,4 @@
-// CHRORUST superoptimizer core: shared verbatim by the SYCL GPU kernel and
+// CHORUST superoptimizer core: shared verbatim by the SYCL GPU kernel and
 // the host CPU thread pool so both paths have bit-identical semantics and
 // enumerate the exact same canonical candidate set.
 //
@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "chrorust.h"
+#include "chorust.h"
 
 namespace so {
 

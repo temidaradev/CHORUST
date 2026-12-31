@@ -4,7 +4,7 @@
 //! reciprocal throughput (in tenths of a cycle to avoid float drift), including
 //! two-address move overhead (`dst != a`) and `cmp + cmovcc` fusion.
 
-use chrorust_sys::ImmConfig;
+use chorust_sys::ImmConfig;
 use serde::{Deserialize, Serialize};
 
 use crate::isa::{Inst, NREG, Op};

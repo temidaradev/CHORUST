@@ -1,4 +1,4 @@
-//! Safe Rust wrapper over `libchrorust_gpu`.
+//! Safe Rust wrapper over `libchorust_gpu`.
 
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int};
@@ -61,9 +61,9 @@ pub struct SearchResult {
 }
 
 unsafe extern "C" {
-    fn chrorust_gpu_init(name: *mut c_char, name_len: usize) -> c_int;
-    fn chrorust_last_error() -> *const c_char;
-    fn chrorust_search_gpu(
+    fn chorust_gpu_init(name: *mut c_char, name_len: usize) -> c_int;
+    fn chorust_last_error() -> *const c_char;
+    fn chorust_search_gpu(
         params: *const SearchParams,
         xs: *const u64,
         ys: *const u64,
@@ -71,7 +71,7 @@ unsafe extern "C" {
         hits: *mut u64,
         stats: *mut SearchStats,
     ) -> c_int;
-    fn chrorust_search_cpu(
+    fn chorust_search_cpu(
         params: *const SearchParams,
         xs: *const u64,
         ys: *const u64,
@@ -80,8 +80,8 @@ unsafe extern "C" {
         stats: *mut SearchStats,
         threads: u32,
     ) -> c_int;
-    fn chrorust_run(cand: u64, len: u32, imms: *const ImmConfig, x: u64, y: u64) -> u64;
-    fn chrorust_filter_batch(
+    fn chorust_run(cand: u64, len: u32, imms: *const ImmConfig, x: u64, y: u64) -> u64;
+    fn chorust_filter_batch(
         cand: u64,
         len: u32,
         imms: *const ImmConfig,
@@ -91,12 +91,12 @@ unsafe extern "C" {
         n_vecs: u64,
         first_fail_idx: *mut u64,
     ) -> u64;
-    fn chrorust_format(cand: u64, len: u32, imms: *const ImmConfig, buf: *mut c_char, buf_len: usize);
+    fn chorust_format(cand: u64, len: u32, imms: *const ImmConfig, buf: *mut c_char, buf_len: usize);
 }
 
 fn last_error_str() -> String {
     unsafe {
-        let p = chrorust_last_error();
+        let p = chorust_last_error();
         if p.is_null() {
             String::new()
         } else {
@@ -107,9 +107,9 @@ fn last_error_str() -> String {
 
 pub fn gpu_init() -> Result<String, String> {
     let mut buf = [0u8; 256];
-    let rc = unsafe { chrorust_gpu_init(buf.as_mut_ptr() as *mut c_char, buf.len()) };
+    let rc = unsafe { chorust_gpu_init(buf.as_mut_ptr() as *mut c_char, buf.len()) };
     if rc != CR_OK {
-        return Err(format!("chrorust_gpu_init failed (rc={rc}): {}", last_error_str()));
+        return Err(format!("chorust_gpu_init failed (rc={rc}): {}", last_error_str()));
     }
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     Ok(String::from_utf8_lossy(&buf[..end]).into_owned())
@@ -139,7 +139,7 @@ pub fn search(
     let mut stats = SearchStats::default();
     let rc = unsafe {
         match device {
-            Device::Gpu => chrorust_search_gpu(
+            Device::Gpu => chorust_search_gpu(
                 &params,
                 xs.as_ptr(),
                 ys.as_ptr(),
@@ -147,7 +147,7 @@ pub fn search(
                 hits.as_mut_ptr(),
                 &mut stats,
             ),
-            Device::Cpu { threads } => chrorust_search_cpu(
+            Device::Cpu { threads } => chorust_search_cpu(
                 &params,
                 xs.as_ptr(),
                 ys.as_ptr(),
@@ -167,7 +167,7 @@ pub fn search(
 }
 
 pub fn run(cand: u64, len: u32, imms: &ImmConfig, x: u64, y: u64) -> u64 {
-    unsafe { chrorust_run(cand, len, imms, x, y) }
+    unsafe { chorust_run(cand, len, imms, x, y) }
 }
 
 /// Evaluates `cand` across `xs, ys, want` on the host in C++.
@@ -177,7 +177,7 @@ pub fn filter_batch(cand: u64, len: u32, imms: &ImmConfig, xs: &[u64], ys: &[u64
     assert_eq!(xs.len(), want.len());
     let mut fail = 0u64;
     let passed = unsafe {
-        chrorust_filter_batch(
+        chorust_filter_batch(
             cand,
             len,
             imms,
@@ -198,7 +198,7 @@ pub fn filter_batch(cand: u64, len: u32, imms: &ImmConfig, xs: &[u64], ys: &[u64
 pub fn format_cand(cand: u64, len: u32, imms: &ImmConfig) -> String {
     let mut buf = [0u8; 512];
     unsafe {
-        chrorust_format(cand, len, imms, buf.as_mut_ptr() as *mut c_char, buf.len());
+        chorust_format(cand, len, imms, buf.as_mut_ptr() as *mut c_char, buf.len());
     }
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     String::from_utf8_lossy(&buf[..end]).into_owned()

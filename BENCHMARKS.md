@@ -1,4 +1,4 @@
-# CHRORUST Benchmarks
+# CHORUST Benchmarks
 
 ## Machine
 
@@ -27,7 +27,7 @@ Why the baseline GPU lost to the CPU (0.23×) and how it was fixed (**14.5×–2
 
 ### Arity 1 (`sdiv_4`)
 
-Command: `LC_ALL=C ./target/release/chrorust bench --max-len 4 --arity 1`
+Command: `LC_ALL=C ./target/release/chorust bench --max-len 4 --arity 1`
 
 | L | Canonical candidates | GPU ms | GPU Mcand/s | CPU-16 ms | CPU-16 Mcand/s | Speedup | Hits (GPU == CPU) |
 |---:|---:|---:|---:|---:|---:|---:|---|
@@ -40,7 +40,7 @@ Against 1 CPU thread (`--threads 1`, `L=3`): GPU **3.32 ms (2,647 Mcand/s)** vs 
 
 ### Arity 2 (`floor_avg`)
 
-Command: `LC_ALL=C ./target/release/chrorust bench --max-len 4 --arity 2`
+Command: `LC_ALL=C ./target/release/chorust bench --max-len 4 --arity 2`
 
 | L | Canonical candidates | GPU ms | GPU Mcand/s | CPU-16 ms | CPU-16 Mcand/s | Speedup | Hits (GPU == CPU) |
 |---:|---:|---:|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Command: `LC_ALL=C ./target/release/chrorust bench --max-len 4 --arity 2`
 
 ## GPU Utilization (`nvidia-smi -lms 500`)
 
-Sampled during `chrorust search --target floor_avg --device gpu --no-smt --no-million` (39.39B candidates, 8.86 s wall):
+Sampled during `chorust search --target floor_avg --device gpu --no-smt --no-million` (39.39B candidates, 8.86 s wall):
 
 * **Compute utilization (`utilization.gpu`):** sustained **100%** across all 17 active 500 ms samples (`100 %` on every sample after launch).
 * **Memory controller (`utilization.memory`):** **12–28%**, confirming the kernel is **compute-bound**, not memory- or PCIe-bound.
@@ -59,14 +59,14 @@ Sampled during `chrorust search --target floor_avg --device gpu --no-smt --no-mi
 
 ## Phase 4: `gprust` Integration Deltas
 
-Verified CHRORUST rules (`rules/rules.json` v0.1.0, 61 SMT-proven rules) compiled offline into `gprust_ir::chrorust_rules` + `gprust_ir::opt` + 9 fixed-size x86-64 encodings in `x86_encoder.hpp`.
+Verified CHORUST rules (`rules/rules.json` v0.1.0, 61 SMT-proven rules) compiled offline into `gprust_ir::chorust_rules` + `gprust_ir::opt` + 9 fixed-size x86-64 encodings in `x86_encoder.hpp`.
 
-| Benchmark | Baseline (`GPRUST_NO_PEEPHOLE=1`) | CHRORUST peephole | Delta |
+| Benchmark | Baseline (`GPRUST_NO_PEEPHOLE=1`) | CHORUST peephole | Delta |
 |---|---:|---:|---:|
 | `bench -- 100000 42` x86-64 code size | 57.41 MiB | 46.48 MiB | **−19.0%** |
 | `bench -- 100000 42` ELF `.o` size | 67.31 MiB | 56.38 MiB | **−16.2%** |
 | `bench -- 100000 42` warm pipeline total | 487.59 ms | 452.26 ms | **−7.2%** |
-| `chrorust_peephole` (43 mul/div/imm fns) | 3,022 B | 2,582 B | **−14.6%** |
+| `chorust_peephole` (43 mul/div/imm fns) | 3,022 B | 2,582 B | **−14.6%** |
 | `workload_mul_div` (`GPRUST_OPT=1`) size | 2,780 B (`0xadc`) | 2,563 B (`0xa03`) | **−7.8%** |
 | `workload_mul_div` (`GPRUST_OPT=1`) runtime | 4,846.6 ms | 4,610.9 ms | **−4.9%** |
 | `digit_sum_loop` (`GPRUST_OPT=1`) size | 1,578 B (`0x62a`) | 1,503 B (`0x5df`) | **−4.8%** |

@@ -1,0 +1,14 @@
+[package]
+name = "chorust_cli"
+description = "CHORUST superoptimizer CLI"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "chorust"
+path = "src/main.rs"
+
+[dependencies]
+chorust_core.workspace = true
+chorust_sys.workspace = true

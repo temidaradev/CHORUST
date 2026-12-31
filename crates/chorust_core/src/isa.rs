@@ -1,6 +1,6 @@
-//! Rust mirror of the CHRORUST straight-line ISA (`kernels/include/superopt.hpp`).
+//! Rust mirror of the CHORUST straight-line ISA (`kernels/include/superopt.hpp`).
 
-use chrorust_sys::ImmConfig;
+use chorust_sys::ImmConfig;
 use serde::{Deserialize, Serialize};
 
 pub const NREG: u8 = 4;

@@ -1,4 +1,4 @@
-//! CHRORUST core library: search orchestration with iterative deepening,
+//! CHORUST core library: search orchestration with iterative deepening,
 //! fast 1M-vector filtering, and CEGIS SMT verification loop.
 
 pub mod cost;
@@ -7,7 +7,7 @@ pub mod isa;
 pub mod smt;
 pub mod targets;
 
-use chrorust_sys::{Device, SearchStats};
+use chorust_sys::{Device, SearchStats};
 
 use crate::cost::{Cost, CostProfile, estimate_cost};
 use crate::db::Rule;
@@ -88,7 +88,7 @@ pub fn discover_target(target: &Target, opts: SearchOptions) -> Result<Discovery
         loop {
             round += 1;
             cegis_rounds += 1;
-            let res = chrorust_sys::search(
+            let res = chorust_sys::search(
                 opts.device,
                 len,
                 target.arity,
@@ -131,7 +131,7 @@ pub fn discover_target(target: &Target, opts: SearchOptions) -> Result<Discovery
                         let w = target.eval_many(&a, &b);
                         (a, b, w)
                     });
-                    if let Err(fail_idx) = chrorust_sys::filter_batch(cand, len, &target.imms, mxs, mys, mwant) {
+                    if let Err(fail_idx) = chorust_sys::filter_batch(cand, len, &target.imms, mxs, mys, mwant) {
                         rejected_by_million += 1;
                         if new_counterexample.is_none() {
                             new_counterexample = Some((mxs[fail_idx], mys[fail_idx]));
@@ -295,7 +295,7 @@ pub fn compare_gpu_cpu(
 ) -> Result<(Vec<u64>, Vec<u64>, SearchStats, SearchStats), String> {
     let (xs, ys) = make_test_vectors(target.arity, n_vecs, 0xBEEF_0001 + len as u64);
     let want = target.eval_many(&xs, &ys);
-    let gpu = chrorust_sys::search(
+    let gpu = chorust_sys::search(
         Device::Gpu,
         len,
         target.arity,
@@ -305,7 +305,7 @@ pub fn compare_gpu_cpu(
         &want,
         max_hits,
     )?;
-    let cpu = chrorust_sys::search(
+    let cpu = chorust_sys::search(
         Device::Cpu { threads: cpu_threads },
         len,
         target.arity,

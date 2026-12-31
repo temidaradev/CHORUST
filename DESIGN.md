@@ -1,6 +1,6 @@
-# CHRORUST Design
+# CHORUST Design
 
-CHRORUST is a CHORAL-inspired, GPU-accelerated x86-64 superoptimizer that
+CHORUST is a CHORAL-inspired, GPU-accelerated x86-64 superoptimizer that
 discovers SMT-verified peephole rewrite rules and compiles them offline into
 the **gprust** `rustc` codegen backend.
 
@@ -51,7 +51,7 @@ instructions (and onto `gprust`'s x86-64 emitter):
 
 Naive mixed-radix enumeration over `DIGITS = 20 * 4 * 4 * 9 = 2,880` digits
 wastes >99% of threads on non-canonical or dead sequences (and causes warp
-divergence on the GPU). CHRORUST eliminates that waste structurally before the
+divergence on the GPU). CHORUST eliminates that waste structurally before the
 inner loop:
 
 1. **Exact canonical instruction compaction:**
@@ -126,7 +126,7 @@ No rule enters the database without a formal proof:
    `(not (= (spec x y) (cand x y)))` (plus any preconditions, e.g. `y != 0` or
    shift range) and check `(check-sat)` with Bitwuzla or Z3:
    * `unsat` → **PROVEN**. Compute SHA-256 hash of the exact `.smt2` script and
-     store the script/hash as the proof certificate so `chrorust verify` can
+     store the script/hash as the proof certificate so `chorust verify` can
      re-verify the entire database standalone.
    * `sat` → **COUNTEREXAMPLE**. Extract `(x, y)` from `(get-value (x y))`,
      discard the candidate, log the counterexample, and feed `(x, y)` back into
@@ -152,7 +152,7 @@ No rule enters the database without a formal proof:
     synthesized from verified LEA/shift/add/sub skeletons.
   * Unsigned & signed division by constant `c > 1`: Hacker's Delight / LLVM
     `DivisionByConstantInfo` computes magic multiplier `M`, shift `s`, and
-    add-flag analytically; CHRORUST verifies the instruction skeleton around
+    add-flag analytically; CHORUST verifies the instruction skeleton around
     `MULHU`/`MULHS` + shift/add with SMT for every concrete rule emitted.
 
 ## 7. Integration into `gprust` (Phase 4)
@@ -160,10 +160,10 @@ No rule enters the database without a formal proof:
 `gprust` keeps every vreg in `[rbp - 8*(v+1)]` and requires exact up-front
 code size prediction (`abi::enc::inst_size` matching `x86_encoder.hpp`).
 
-CHRORUST integrates into `gprust` at two clean, deterministic layers:
+CHORUST integrates into `gprust` at two clean, deterministic layers:
 
 1. **IR-level peephole pass (`crates/gprust_ir/src/opt.rs`):**
-   Generated deterministically from `CHRORUST/rules/rules.json` (recording the
+   Generated deterministically from `CHORUST/rules/rules.json` (recording the
    DB version and proof hashes). Runs before `Batch::pack()` (gated on
    `GPRUST_PEEPHOLE` or enabled by default when verified safe), performing:
    * Constant propagation / folding within basic blocks

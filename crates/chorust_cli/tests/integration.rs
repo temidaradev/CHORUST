@@ -1,20 +1,20 @@
-//! Self-contained CHRORUST integration tests:
+//! Self-contained CHORUST integration tests:
 //!  1. GPU vs CPU exact determinism across L=1, L=2, L=3 (arity 1 and 2).
-//!  2. Rust ISA evaluator vs C++ `chrorust_run` exact agreement across all 20 ops.
+//!  2. Rust ISA evaluator vs C++ `chorust_run` exact agreement across all 20 ops.
 //!  3. Gate 1 known-idiom discovery + SMT proof on key targets.
 //!  4. CEGIS counterexample feedback loop test.
 //!  5. Rule DB (`rules/rules.json`) standalone SMT re-verification (Gate 2).
 
 use std::path::PathBuf;
 
-use chrorust_core::compare_gpu_cpu;
-use chrorust_core::cost::CostProfile;
-use chrorust_core::db::RuleDb;
-use chrorust_core::isa::{Inst, NREG, Op, eval_program, pack_program};
-use chrorust_core::smt::{ProofResult, Solver, prove_candidate};
-use chrorust_core::targets::{Target, TargetOracle, find_target, make_test_vectors};
-use chrorust_core::{SearchOptions, discover_target};
-use chrorust_sys::{Device, ImmConfig};
+use chorust_core::compare_gpu_cpu;
+use chorust_core::cost::CostProfile;
+use chorust_core::db::RuleDb;
+use chorust_core::isa::{Inst, NREG, Op, eval_program, pack_program};
+use chorust_core::smt::{ProofResult, Solver, prove_candidate};
+use chorust_core::targets::{Target, TargetOracle, find_target, make_test_vectors};
+use chorust_core::{SearchOptions, discover_target};
+use chorust_sys::{Device, ImmConfig};
 
 #[test]
 fn rust_and_cpp_evaluators_match_all_ops() {
@@ -28,7 +28,7 @@ fn rust_and_cpp_evaluators_match_all_ops() {
             let cand = pack_program(&[inst]);
             for (&x, &y) in xs.iter().zip(&ys) {
                 let r_rs = eval_program(&[inst], &imms, x, y);
-                let r_cpp = chrorust_sys::run(cand, 1, &imms, x, y);
+                let r_cpp = chorust_sys::run(cand, 1, &imms, x, y);
                 assert_eq!(r_rs, r_cpp, "mismatch for op={op:?} b={b} x={x:#x} y={y:#x}");
             }
         }
@@ -160,7 +160,7 @@ fn cegis_catches_spurious_candidate_and_refines() {
 fn rule_db_is_completely_smt_proven() {
     let db_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rules/rules.json");
     if !db_path.exists() {
-        // Before `chrorust build-db` has been run, skip gracefully (Gate 2 runs build-db first).
+        // Before `chorust build-db` has been run, skip gracefully (Gate 2 runs build-db first).
         return;
     }
     let db = RuleDb::load(&db_path).expect("load rules.json");

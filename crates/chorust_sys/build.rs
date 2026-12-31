@@ -1,6 +1,6 @@
-//! Builds `kernels/` (AdaptiveCpp SYCL + host CPU) via CMake and links libchrorust_gpu.so.
+//! Builds `kernels/` (AdaptiveCpp SYCL + host CPU) via CMake and links libchorust_gpu.so.
 //!
-//! `CHRORUST_ACPP_TARGETS` selects the device targets (default `cuda:sm_61`;
+//! `CHORUST_ACPP_TARGETS` selects the device targets (default `cuda:sm_61`;
 //! use `generic` for the portable SSCP JIT path, e.g. Intel Level Zero).
 
 use std::path::PathBuf;
@@ -10,9 +10,9 @@ fn main() {
         .join("../../kernels")
         .canonicalize()
         .unwrap();
-    let targets = std::env::var("CHRORUST_ACPP_TARGETS").unwrap_or_else(|_| "cuda:sm_61".into());
+    let targets = std::env::var("CHORUST_ACPP_TARGETS").unwrap_or_else(|_| "cuda:sm_61".into());
 
-    println!("cargo:rerun-if-env-changed=CHRORUST_ACPP_TARGETS");
+    println!("cargo:rerun-if-env-changed=CHORUST_ACPP_TARGETS");
     for sub in ["CMakeLists.txt", "include", "src"] {
         let p = kernels.join(sub);
         println!("cargo:rerun-if-changed={}", p.display());
@@ -34,7 +34,7 @@ fn main() {
         .build();
     let lib = dst.join("lib");
     println!("cargo:rustc-link-search=native={}", lib.display());
-    println!("cargo:rustc-link-lib=dylib=chrorust_gpu");
+    println!("cargo:rustc-link-lib=dylib=chorust_gpu");
     println!("cargo:rustc-link-arg=-Wl,-rpath,{}", lib.display());
     println!("cargo:lib_dir={}", lib.display());
 }

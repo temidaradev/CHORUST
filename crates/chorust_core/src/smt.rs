@@ -5,7 +5,7 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use chrorust_sys::ImmConfig;
+use chorust_sys::ImmConfig;
 use sha2::{Digest, Sha256};
 
 use crate::isa::{Inst, NREG, Op};

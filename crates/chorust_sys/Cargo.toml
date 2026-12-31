@@ -1,0 +1,10 @@
+[package]
+name = "chorust_sys"
+description = "FFI wrapper over libchorust_gpu (AdaptiveCpp SYCL + host CPU superoptimizer)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+links = "chorust_gpu"
+
+[build-dependencies]
+cmake = "0.1"

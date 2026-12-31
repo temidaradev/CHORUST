@@ -1,20 +1,20 @@
-//! CHRORUST CLI: `info`, `search`, `bench`, `build-db`, `verify`, `export-gprust`.
+//! CHORUST CLI: `info`, `search`, `bench`, `build-db`, `verify`, `export-gprust`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use chrorust_core::cost::CostProfile;
-use chrorust_core::db::{
+use chorust_core::cost::CostProfile;
+use chorust_core::db::{
     RuleDb, build_mul_two_pow_rule, build_sdiv_const_rule, build_udiv_const_rule, generate_gprust_rules_rs,
 };
-use chrorust_core::smt::Solver;
-use chrorust_core::targets::{find_target, gate1_targets, make_test_vectors};
-use chrorust_core::{SearchOptions, discover_target, solution_to_rule};
-use chrorust_sys::Device;
+use chorust_core::smt::Solver;
+use chorust_core::targets::{find_target, gate1_targets, make_test_vectors};
+use chorust_core::{SearchOptions, discover_target, solution_to_rule};
+use chorust_sys::Device;
 
 fn usage() {
     eprintln!(
-        "Usage: chrorust <command> [options]
+        "Usage: chorust <command> [options]
 
 Commands:
   info                                   Print SYCL GPU device info
@@ -58,7 +58,7 @@ fn parse_profile(s: &str) -> Result<CostProfile, String> {
 }
 
 fn cmd_info() -> Result<(), String> {
-    let name = chrorust_sys::gpu_init()?;
+    let name = chorust_sys::gpu_init()?;
     println!("GPU device: {name}");
     Ok(())
 }
@@ -124,7 +124,7 @@ fn cmd_search(args: &[String]) -> Result<(), String> {
     }
 
     if matches!(device, Device::Gpu) {
-        let dev_name = chrorust_sys::gpu_init()?;
+        let dev_name = chorust_sys::gpu_init()?;
         println!("device: {dev_name}");
     } else {
         println!("device: CPU (threads={cpu_threads})");
@@ -232,7 +232,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
         i += 1;
     }
 
-    let dev_name = chrorust_sys::gpu_init()?;
+    let dev_name = chorust_sys::gpu_init()?;
     println!("GPU device: {dev_name}");
     println!("arity={arity}, cpu_threads={threads} (0=all)");
 
@@ -246,15 +246,15 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
     let want = target.eval_many(&xs, &ys);
 
     // Warm up GPU context/JIT with L=1.
-    let _ = chrorust_sys::search(Device::Gpu, 1, arity, target.imms, &xs, &ys, &want, 1024)?;
+    let _ = chorust_sys::search(Device::Gpu, 1, arity, target.imms, &xs, &ys, &want, 1024)?;
 
     println!(
         "{:>2} {:>14} | {:>10} {:>12} | {:>10} {:>12} | {:>8} | hits (eq?)",
         "L", "candidates", "GPU ms", "GPU Mcand/s", "CPU ms", "CPU Mcand/s", "speedup"
     );
     for len in 1..=max_len {
-        let gpu = chrorust_sys::search(Device::Gpu, len, arity, target.imms, &xs, &ys, &want, 4096)?;
-        let cpu = chrorust_sys::search(
+        let gpu = chorust_sys::search(Device::Gpu, len, arity, target.imms, &xs, &ys, &want, 4096)?;
+        let cpu = chorust_sys::search(
             Device::Cpu { threads },
             len,
             arity,
@@ -320,7 +320,7 @@ fn cmd_build_db(args: &[String]) -> Result<(), String> {
     }
 
     if matches!(device, Device::Gpu) {
-        let dev = chrorust_sys::gpu_init()?;
+        let dev = chorust_sys::gpu_init()?;
         println!("GPU device: {dev}");
     }
 

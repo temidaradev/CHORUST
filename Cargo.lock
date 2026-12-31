@@ -28,18 +28,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "chrorust_cli"
+name = "chorust_cli"
 version = "0.1.0"
 dependencies = [
- "chrorust_core",
- "chrorust_sys",
+ "chorust_core",
+ "chorust_sys",
 ]
 
 [[package]]
-name = "chrorust_core"
+name = "chorust_core"
 version = "0.1.0"
 dependencies = [
- "chrorust_sys",
+ "chorust_sys",
  "gprust_ir",
  "serde",
  "serde_json",
@@ -47,7 +47,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "chrorust_sys"
+name = "chorust_sys"
 version = "0.1.0"
 dependencies = [
  "cmake",

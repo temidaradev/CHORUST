@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-#include "chrorust.h"
+#include "chorust.h"
 #include "superopt.hpp"
 
 namespace {
@@ -22,7 +22,7 @@ double ms_since(Clock::time_point t0) {
 constexpr uint32_t kFastVecs = 4;
 }  // namespace
 
-extern "C" int chrorust_search_cpu(const CrSearchParams *params,
+extern "C" int chorust_search_cpu(const CrSearchParams *params,
                                    const uint64_t *xs, const uint64_t *ys, const uint64_t *want,
                                    uint64_t *hits, CrSearchStats *stats, uint32_t threads) {
   if (!params || !xs || !ys || !want || !stats) return CR_ERR_BAD_ARGS;
@@ -196,14 +196,14 @@ extern "C" int chrorust_search_cpu(const CrSearchParams *params,
   return CR_OK;
 }
 
-extern "C" uint64_t chrorust_run(uint64_t cand, uint32_t len, const CrImmConfig *imms, uint64_t x, uint64_t y) {
+extern "C" uint64_t chorust_run(uint64_t cand, uint32_t len, const CrImmConfig *imms, uint64_t x, uint64_t y) {
   if (!imms || len < 1 || len > CR_MAX_LEN) return 0;
   so::PackedInst p[4];
   so::unpack_cand(cand, len, p);
   return so::run(p, len, *imms, x, y);
 }
 
-extern "C" uint64_t chrorust_filter_batch(uint64_t cand, uint32_t len, const CrImmConfig *imms,
+extern "C" uint64_t chorust_filter_batch(uint64_t cand, uint32_t len, const CrImmConfig *imms,
                                           const uint64_t *xs, const uint64_t *ys, const uint64_t *want,
                                           uint64_t n_vecs, uint64_t *first_fail_idx) {
   if (!imms || !xs || !ys || !want || len < 1 || len > CR_MAX_LEN) {
@@ -223,7 +223,7 @@ extern "C" uint64_t chrorust_filter_batch(uint64_t cand, uint32_t len, const CrI
   return n_vecs;
 }
 
-extern "C" void chrorust_format(uint64_t cand, uint32_t len, const CrImmConfig *imms, char *buf, size_t buf_len) {
+extern "C" void chorust_format(uint64_t cand, uint32_t len, const CrImmConfig *imms, char *buf, size_t buf_len) {
   if (!buf || buf_len == 0) return;
   buf[0] = '\0';
   if (!imms || len < 1 || len > CR_MAX_LEN) return;

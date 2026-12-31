@@ -1,7 +1,7 @@
 //! Target specifications (pure functions and `gprust_ir` snippets evaluated via
 //! `gprust_ir::interp`) plus deterministic edge+PRNG test vector generation.
 
-use chrorust_sys::ImmConfig;
+use chorust_sys::ImmConfig;
 use gprust_ir::interp::{Interp, NoExterns};
 use gprust_ir::{Batch, Cond, ExtKind, FuncBuilder, Op as IrOp, Ty};
 

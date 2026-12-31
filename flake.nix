@@ -1,5 +1,5 @@
 {
-  description = "CHRORUST: CHORAL-inspired GPU-accelerated x86-64 superoptimizer for gprust";
+  description = "CHORUST: CHORAL-inspired GPU-accelerated x86-64 superoptimizer for gprust";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -145,7 +145,7 @@ p2.write_text(s2[:s_start] + replacement + s2[s_end:])
             pkgs.z3
             pkgs.bitwuzla
           ];
-          CHRORUST_ACPP_TARGETS = "generic";
+          CHORUST_ACPP_TARGETS = "generic";
           hardeningDisable = [ "all" ];
           NIX_CC_WRAPPER_SUPPRESS_TARGET_WARNING = "1";
           shellHook = ''
