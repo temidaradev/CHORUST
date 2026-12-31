@@ -1,4 +1,4 @@
-# CHRORUST
+# CHORUST
 
 A CHORAL-inspired, GPU-accelerated x86-64 superoptimizer (AdaptiveCpp SYCL 2020 + Rust)
 that discovers SMT-proven peephole rewrite rules and compiles them offline into the
