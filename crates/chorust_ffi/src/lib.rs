@@ -166,17 +166,12 @@ pub unsafe extern "C" fn chorust_set_key(
     let eng = &mut *engine;
     let mode = if is_minor != 0 { Mode::Minor } else { Mode::Major };
     let new_key = Key::from_pc_mode(tonic_pc.rem_euclid(12) as u8, mode);
-    let old_pc = eng.input.key.tonic_pc() as i16;
-    let mut diff = (new_key.tonic_pc() as i16 - old_pc).rem_euclid(12);
-    if diff > 6 {
-        diff -= 12;
-    }
     let flats = new_key.prefers_flats();
-    if diff != 0 {
-        for b in &mut eng.input.beats {
-            b.strong = b.strong.transpose(diff, flats);
-            b.weak = b.weak.map(|w| w.transpose(diff, flats));
-        }
+    // Reinterpret the melody in the chosen key without shifting its pitches
+    // (so e.g. switching Fallen Down from f# minor to D major keeps the exact notes!).
+    for b in &mut eng.input.beats {
+        b.strong = Pitch::from_midi(b.strong.midi(), flats);
+        b.weak = b.weak.map(|w| Pitch::from_midi(w.midi(), flats));
     }
     eng.input.key = new_key;
     eng.input.tonic_pitch = Pitch::from_midi(60 + new_key.tonic_pc() as i16, flats);

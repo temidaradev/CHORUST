@@ -378,15 +378,18 @@ impl Key {
         }
     }
 
-    /// Extended Bach modulation keys (adds secondary dominants like V/V, V/vi, Neapolitan/bII)
-    /// while keeping 100% of CHORAL's voice-leading, BSL, and spacing rules strictly enforced.
+    /// Extended Bach tonicization keys (6 closely related + Bach secondary dominants V/ii..V/vi & bVII)
+    /// — keeps search fast while covering chromatic Bach passages under 100% strict counterpoint.
     pub fn extended_bach_keys(home: Key) -> Vec<Key> {
         let mut keys = Self::closely_related_keys(home);
-        let extras = match (home.tonic_letter, home.mode) {
-            (0, Mode::Major) => [Key::D_MAJOR, Key::B_MINOR, Key::from_pc_mode(10, Mode::Major)],
-            (5, Mode::Minor) => [Key::D_MAJOR, Key::B_MINOR, Key::from_pc_mode(10, Mode::Major)],
-            _ => return keys,
-        };
+        let extras = [
+            Key::D_MAJOR,
+            Key::from_pc_mode(9, Mode::Major),  // A major (V/ii in C, V/iv in a)
+            Key::from_pc_mode(4, Mode::Major),  // E major (V/vi in C, V in a)
+            Key::from_pc_mode(10, Mode::Major), // Bb major (bVII in C, bII in a)
+            Key::from_pc_mode(3, Mode::Major),  // Eb major (bIII in C)
+            Key::B_MINOR,
+        ];
         for k in extras {
             if !keys.contains(&k) {
                 keys.push(k);

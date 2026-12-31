@@ -155,7 +155,7 @@ pub fn solve_chord_skeleton(
     let mut stats = SkeletonStats::default();
     let mut path: Vec<SkeletalChord> = Vec::with_capacity(input.beats.len());
     let mut solutions_seen = 0usize;
-    let mut nogoods: HashSet<(usize, Option<[i16; 4]>, Option<ChordSpec>)> = HashSet::new();
+    let mut nogoods: HashSet<(usize, Option<[i16; 4]>)> = HashSet::new();
     if all_beats_coverable
         && backtrack_skeleton(
             0,
@@ -220,7 +220,7 @@ fn backtrack_skeleton(
     config: &SkeletonConfig,
     relaxed: bool,
     solutions_seen: &mut usize,
-    nogoods: &mut HashSet<(usize, Option<[i16; 4]>, Option<ChordSpec>)>,
+    nogoods: &mut HashSet<(usize, Option<[i16; 4]>)>,
     path: &mut Vec<SkeletalChord>,
     stats: &mut SkeletonStats,
 ) -> bool {
@@ -238,7 +238,6 @@ fn backtrack_skeleton(
     let state_key = (
         beat,
         path.last().map(|c| [c.pitches[0].midi(), c.pitches[1].midi(), c.pitches[2].midi(), c.pitches[3].midi()]),
-        path.last().map(|c| c.spec),
     );
     if config.solution_index == 0 && nogoods.contains(&state_key) {
         return false;
@@ -432,11 +431,13 @@ fn generate_beat_candidates(
         let sop_floor = input.beats[beat]
             .weak
             .map_or(sop.diatonic, |w| sop.diatonic.min(w.diatonic));
+        let max_sa_gap = (sop.diatonic - sop_floor + 3).max(7);
 
         for &bass in &bass_pitches {
             for &alto in &alto_pitches {
-                // Spacing S - A <= octave (7 diatonic steps) and no crossover with strong OR weak soprano eighth!
-                if alto.diatonic > sop_floor || sop.diatonic - alto.diatonic > 7 {
+                // No crossover with strong OR weak soprano eighth; keep S - A <= octave normally
+                // (or adapt gracefully when soprano leaps > octave inside a single beat).
+                if alto.diatonic > sop_floor || sop.diatonic - alto.diatonic > max_sa_gap {
                     continue;
                 }
                 for &tenor in &tenor_pitches {
