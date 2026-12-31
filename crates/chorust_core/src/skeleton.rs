@@ -151,7 +151,7 @@ pub fn solve_chord_skeleton(
         })
     });
 
-    // Strict pass first (full RC12628 rules) with nogood memoization to avoid exponential thrashing
+    // Pass 1: Strict RC12628 CHORAL rules (full cadence table, modulations, BSL rules, voice leading)
     let mut stats = SkeletonStats::default();
     let mut path: Vec<SkeletalChord> = Vec::with_capacity(input.beats.len());
     let mut solutions_seen = 0usize;
@@ -173,42 +173,41 @@ pub fn solve_chord_skeleton(
         return Ok((path, stats));
     }
 
-    // Pass 2: Relaxed CHORAL pass (keeps strict parallel 5ths/8ves, ranges, no crossings, chord membership)
+    // Pass 2: Extended Bach secondary-dominant keys + relaxed cadence-table lookahead,
+    // while STILL strictly enforcing ALL CHORAL BSL & counterpoint rules (0 parallel 5ths/8ves,
+    // 0 crossings, 0 spacing > octave, 0 doubled leading tones, 0 augmented leaps, 0 range errors).
     stats.used_relaxed_pass = true;
     path.clear();
     nogoods.clear();
     solutions_seen = 0;
+    let ext_keys = if config.allow_modulations {
+        Key::extended_bach_keys(input.key)
+    } else {
+        keys
+    };
     let prev_nodes = stats.nodes_explored;
     let mut relaxed_config = config.clone();
-    relaxed_config.max_nodes = prev_nodes + 6_000;
-    relaxed_config.max_candidates_per_beat = (config.max_candidates_per_beat * 2).max(48);
+    relaxed_config.max_nodes = prev_nodes + 15_000;
+    relaxed_config.max_candidates_per_beat = (config.max_candidates_per_beat * 2).max(56);
 
-    if all_beats_coverable
-        && backtrack_skeleton(
-            0,
-            input,
-            &phrase_info,
-            &keys,
-            &relaxed_config,
-            true,
-            &mut solutions_seen,
-            &mut nogoods,
-            &mut path,
-            &mut stats,
-        )
-    {
+    if backtrack_skeleton(
+        0,
+        input,
+        &phrase_info,
+        &ext_keys,
+        &relaxed_config,
+        true,
+        &mut solutions_seen,
+        &mut nogoods,
+        &mut path,
+        &mut stats,
+    ) {
         return Ok((path, stats));
     }
 
-    // Pass 3: Universal chromatic SATB fallback (guarantees ANY real-world FLAC/MP3/MIDI/custom melody harmonizes)
-    if let Some(universal) = solve_universal_satb(input, &phrase_info) {
-        stats.used_relaxed_pass = true;
-        return Ok((universal, stats));
-    }
-
     Err(format!(
-        "CHORAL could not harmonize melody ({} beats).",
-        input.beats.len()
+        "CHORAL could not find a strictly valid 4-part harmonization without breaking counterpoint rules ({} nodes, {} backtracks). Try enabling Modulations or adjusting chromatic melody notes.",
+        stats.nodes_explored, stats.backtracks
     ))
 }
 
@@ -268,195 +267,6 @@ fn backtrack_skeleton(
         nogoods.insert(state_key);
     }
     false
-}
-
-/// Guaranteed O(N) universal SATB harmonizer for arbitrary/chromatic/pop audio & MIDI imports
-/// when strict classical cadences cannot be satisfied. Preserves valid triads, SATB voice order,
-/// and smooth counterpoint while avoiding parallel 5ths/8ves whenever possible.
-fn solve_universal_satb(input: &ChoraleInput, info: &PhraseInfo) -> Option<Vec<SkeletalChord>> {
-    use crate::pitch::Pitch;
-    let flats = input.key.prefers_flats();
-    let mut out: Vec<SkeletalChord> = Vec::with_capacity(input.beats.len());
-
-    for (beat, sb) in input.beats.iter().enumerate() {
-        let sop = sb.skeletal_pitch();
-        let prev = out.last();
-        let mut best: Option<SkeletalChord> = None;
-
-        // Try every major & minor triad across all 12 pitch classes containing `sop`
-        for root_pc in 0..12u8 {
-            for mode in [Mode::Major, Mode::Minor] {
-                let k = Key::from_pc_mode(root_pc, mode);
-                let third_pc = (root_pc + if mode == Mode::Minor { 3 } else { 4 }) % 12;
-                let fifth_pc = (root_pc + 7) % 12;
-                let sop_pc = sop.pitch_class();
-                if sop_pc != root_pc && sop_pc != third_pc && sop_pc != fifth_pc {
-                    continue;
-                }
-                let chord_pcs = [root_pc, third_pc, fifth_pc];
-                let degree = if k == input.key {
-                    Degree::I
-                } else if (root_pc + 12 - input.key.tonic_pc()) % 12 == 7 {
-                    Degree::V
-                } else if (root_pc + 12 - input.key.tonic_pc()) % 12 == 5 {
-                    Degree::IV
-                } else if (root_pc + 12 - input.key.tonic_pc()) % 12 == 2 {
-                    Degree::II
-                } else if (root_pc + 12 - input.key.tonic_pc()) % 12 == 9 {
-                    Degree::VI
-                } else {
-                    Degree::I
-                };
-
-                // Pick closest chord tones below soprano for Alto, Tenor, Bass (with transposition safety margin)
-                let alto_cands = midi_cands_in_range(&chord_pcs, 55, (sop.midi() - 1).min(74));
-                let tenor_cands = midi_cands_in_range(&chord_pcs, 50, (sop.midi() - 4).min(69));
-                let bass_cands = midi_cands_in_range(&[root_pc, third_pc], 45, (sop.midi() - 10).min(62));
-
-                // Strongly reward triads that ALSO harmonize the weak eighth note of the beat (e.g. Fallen Down B: F#5+B4)!
-                let weak_bonus = if let Some(wp) = sb.weak {
-                    let wpc = wp.pitch_class();
-                    if wpc == root_pc || wpc == third_pc || wpc == fifth_pc {
-                        75
-                    } else {
-                        0
-                    }
-                } else {
-                    0
-                };
-
-                // Prefer chords diatonic to the home key (so D major / B minor / F# minor stay cohesive)
-                let home_scale: &[u8] = match input.key.mode {
-                    Mode::Major => &[0, 2, 4, 5, 7, 9, 11],
-                    Mode::Minor => &[0, 2, 3, 5, 7, 8, 10, 11],
-                };
-                let diatonic_tones = chord_pcs
-                    .iter()
-                    .filter(|&&pc| home_scale.contains(&((pc + 12 - input.key.tonic_pc()) % 12)))
-                    .count() as i32;
-
-                for &bm in &bass_cands {
-                    for &am in &alto_cands {
-                        if sop.midi() - am > 12 {
-                            continue;
-                        }
-                        for &tm in &tenor_cands {
-                            if tm >= am || bm >= tm || am - tm > 12 || tm - bm > 19 {
-                                continue;
-                            }
-                            let pitches = [
-                                Pitch::from_midi(bm, flats),
-                                Pitch::from_midi(tm, flats),
-                                Pitch::from_midi(am, flats),
-                                sop,
-                            ];
-                            let mut score = weak_bonus + diatonic_tones * 18;
-                            // Reward complete triad (all 3 pitch classes present)
-                            let has_r = pitches.iter().any(|p| p.pitch_class() == root_pc);
-                            let has_3 = pitches.iter().any(|p| p.pitch_class() == third_pc);
-                            let has_5 = pitches.iter().any(|p| p.pitch_class() == fifth_pc);
-                            if has_r && has_3 && has_5 {
-                                score += 60;
-                            } else if has_r && has_3 {
-                                score += 20;
-                            } else {
-                                continue;
-                            }
-                            // Reward home-key diatonic chords & root position
-                            if k == input.key {
-                                score += 35;
-                            }
-                            if bm.rem_euclid(12) as u8 == root_pc {
-                                score += 20;
-                            }
-                            if let Some(p) = prev {
-                                // Encourage harmonic motion if bass/chord already stayed static for 2 beats
-                                if out.len() >= 2
-                                    && out[out.len() - 2].pitches[0] == p.pitches[0]
-                                    && p.pitches[0] == pitches[0]
-                                {
-                                    score -= 32;
-                                }
-                                for v in 0..3 {
-                                    let d = (pitches[v].midi() - p.pitches[v].midi()).abs();
-                                    score -= d as i32 * 4;
-                                }
-                                // Strictly avoid parallel 5ths/8ves (huge penalty -5000 so clean voicing always wins)
-                                for v1 in 0..4 {
-                                    for v2 in (v1 + 1)..4 {
-                                        let da = p.pitches[v1].semitone_diff(pitches[v1]);
-                                        let db = p.pitches[v2].semitone_diff(pitches[v2]);
-                                        if (da != 0 || db != 0)
-                                            && ((p.pitches[v1].is_perfect_fifth(p.pitches[v2])
-                                                && pitches[v1].is_perfect_fifth(pitches[v2]))
-                                                || (p.pitches[v1].is_perfect_octave_or_unison(p.pitches[v2])
-                                                    && pitches[v1].is_perfect_octave_or_unison(pitches[v2])))
-                                        {
-                                            score -= 5000;
-                                        }
-                                    }
-                                }
-                                // Also penalize parallel 5ths/8ves against previous beat's soprano weak eighth
-                                if let Some(sw) = input.beats[beat - 1].weak {
-                                    let db = sw.semitone_diff(pitches[3]);
-                                    for v in 0..3 {
-                                        let da = p.pitches[v].semitone_diff(pitches[v]);
-                                        if (da != 0 || db != 0)
-                                            && ((p.pitches[v].is_perfect_fifth(sw)
-                                                && pitches[v].is_perfect_fifth(pitches[3]))
-                                                || (p.pitches[v].is_perfect_octave_or_unison(sw)
-                                                    && pitches[v].is_perfect_octave_or_unison(pitches[3])))
-                                        {
-                                            score -= 5000;
-                                        }
-                                    }
-                                }
-                            }
-                            let inv = if bm.rem_euclid(12) as u8 == root_pc {
-                                Inversion::Root
-                            } else {
-                                Inversion::First
-                            };
-                            let spec = ChordSpec {
-                                key: k,
-                                degree: if k == input.key { degree } else { Degree::I },
-                                kind: ChordKind::Triad,
-                                inversion: inv,
-                                picardy: false,
-                            };
-                            if best.as_ref().map_or(true, |b| score > b.heuristic_score) {
-                                best = Some(SkeletalChord {
-                                    beat,
-                                    spec,
-                                    pitches,
-                                    is_fermata: sb.fermata,
-                                    is_phrase_start: info.is_phrase_start[beat],
-                                    metric_pos: info.metric_pos[beat],
-                                    heuristic_score: score,
-                                    applied_heuristics: vec!["Universal chromatic SATB harmonization".into()],
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        out.push(best?);
-    }
-    Some(out)
-}
-
-fn midi_cands_in_range(pcs: &[u8], lo: i16, hi: i16) -> Vec<i16> {
-    if lo > hi {
-        return Vec::new();
-    }
-    let mut v = Vec::new();
-    for m in lo..=hi {
-        if pcs.contains(&(m.rem_euclid(12) as u8)) {
-            v.push(m);
-        }
-    }
-    v
 }
 
 /// Generate all valid 4-part candidate chords for `beat` and score them with RC12628 §1.1.7 heuristics.
@@ -619,10 +429,14 @@ fn generate_beat_candidates(
         let alto_pitches = pitches_for_members(&all_members, a_min, a_max.min(sop.diatonic), sop, prev.map(|p| p.pitches[2]), is_phrase_start, relaxed);
         let tenor_pitches = pitches_for_members(&all_members, t_min, t_max.min(sop.diatonic), sop, prev.map(|p| p.pitches[1]), is_phrase_start, relaxed);
 
+        let sop_floor = input.beats[beat]
+            .weak
+            .map_or(sop.diatonic, |w| sop.diatonic.min(w.diatonic));
+
         for &bass in &bass_pitches {
             for &alto in &alto_pitches {
-                // Spacing S - A <= octave (7 diatonic steps) and no crossover (A <= S)
-                if alto.diatonic > sop.diatonic || sop.diatonic - alto.diatonic > 7 {
+                // Spacing S - A <= octave (7 diatonic steps) and no crossover with strong OR weak soprano eighth!
+                if alto.diatonic > sop_floor || sop.diatonic - alto.diatonic > 7 {
                     continue;
                 }
                 for &tenor in &tenor_pitches {
@@ -767,8 +581,20 @@ fn check_spec_transition(
     let is_penultimate_phrase = info.num_phrases >= 2 && phrase_idx + 2 == info.num_phrases;
 
     // Lookahead: if next beat is the final fermata, this beat MUST be V(root) in home key
+    // (in relaxed pass, only enforce if the penultimate soprano note is actually a chord tone of V)
     if is_final_phrase && beats_to_ferm == 1 {
-        if spec.key != input.key || spec.degree != Degree::V || spec.inversion != Inversion::Root {
+        let v_covers_sop = ChordSpec {
+            key: input.key,
+            degree: Degree::V,
+            kind: ChordKind::Seventh,
+            inversion: Inversion::Root,
+            picardy: false,
+        }
+        .tones()
+        .contains_pitch(input.beats[beat].skeletal_pitch());
+        if (!relaxed || v_covers_sop)
+            && (spec.key != input.key || spec.degree != Degree::V || spec.inversion != Inversion::Root)
+        {
             stats.reject("C11.final_penult_V");
             return false;
         }
@@ -822,7 +648,9 @@ fn check_spec_transition(
             is_penultimate_phrase,
             input.key,
         );
-        if !cadence_ok && !(relaxed && !is_final_phrase && spec.kind == ChordKind::Triad && spec.inversion == Inversion::Root) {
+        // In strict mode, full RC12628 cadence table applies; in relaxed pass, allow root-position triad on
+        // non-cadential melodies (e.g. imported mid-song cutoffs) while still enforcing ALL counterpoint rules.
+        if !cadence_ok && !(relaxed && spec.kind == ChordKind::Triad && spec.inversion == Inversion::Root) {
             stats.reject("C11.cadence_table");
             return false;
         }
@@ -1421,6 +1249,14 @@ fn score_candidate(
         Degree::IIu | Degree::IVu | Degree::Vd => score += 4,
         Degree::III => score -= 28,
         Degree::I64 => {}
+    }
+
+    // Reward chords that ALSO harmonize the soprano's weak eighth note (when present)
+    if let Some(wp) = input.beats[beat].weak {
+        if tones.contains_pitch(wp) {
+            score += 55;
+            notes.push("Chord covers soprano eighth-note pair".into());
+        }
     }
 
     // 1.1.7.25 Stay in tonic key during first and last phrases, and avoid gratuitous key-hopping mid-phrase

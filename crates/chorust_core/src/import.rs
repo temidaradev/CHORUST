@@ -370,19 +370,34 @@ fn build_chorale_from_midi_pairs(
     }
     let last_pc = raw.last().unwrap().0.rem_euclid(12) as usize;
 
+    // Rank all 24 keys by Krumhansl-Schmuckler correlation + diatonic note coverage (so D major beats f# minor
+    // on melodies like Fallen Down where G5 is diatonic IV in D major and D#5 is V/ii!)
     let mut best_key = Key::C_MAJOR;
-    let mut best_corr = f32::NEG_INFINITY;
+    let mut best_score = f32::NEG_INFINITY;
     for pc in 0..12u8 {
         for (mode, prof) in [(Mode::Major, &MAJ_P), (Mode::Minor, &MIN_P)] {
-            let mut score = 0.0f32;
+            let scale: &[u8] = match mode {
+                Mode::Major => &[0, 2, 4, 5, 7, 9, 11],
+                Mode::Minor => &[0, 2, 3, 5, 7, 8, 10, 11],
+            };
+            let mut corr = 0.0f32;
+            let mut diatonic_hits = 0.0f32;
+            let mut total_hits = 0.0f32;
             for k in 0..12 {
-                score += hist[(pc as usize + k) % 12] * prof[k];
+                let c = hist[(pc as usize + k) % 12];
+                corr += c * prof[k];
+                total_hits += c;
+                if scale.contains(&(k as u8)) {
+                    diatonic_hits += c;
+                }
             }
+            let coverage = if total_hits > 0.0 { diatonic_hits / total_hits } else { 0.0 };
+            let mut score = corr * (0.5 + coverage);
             if pc as usize == last_pc {
-                score *= 1.10;
+                score *= 1.08;
             }
-            if score > best_corr {
-                best_corr = score;
+            if score > best_score {
+                best_score = score;
                 best_key = Key::from_pc_mode(pc, mode);
             }
         }

@@ -124,28 +124,42 @@ mod tests {
         let reharm = harmonize(&imported, &ChoralConfig::default()).expect("re-harmonize imported MIDI failed");
         assert!(!reharm.skeleton.is_empty());
 
-        // Wild chromatic/pop melody must ALWAYS harmonize cleanly (no 80k backtrack crash)
-        let wild_midis = [64, 65, 66, 75, 61, 78, 70, 63, 73, 68, 62, 67];
-        let wild = ChoraleInput {
-            title: "Wild Chromatic".into(),
+        // Verify strict CHORAL rules NEVER break even on a melody with secondary-dominant chromaticism
+        let sec_dom_midis = [72, 74, 76, 78, 79, 77, 76, 74, 72]; // C-D-E-F#-G-F-E-D-C (uses V/V!)
+        let sec_dom = ChoraleInput {
+            title: "Secondary Dominant Test".into(),
             choral_no: 0,
             anacrusis: false,
-            tonic_pitch: Pitch::from_midi(60, false),
+            tonic_pitch: Pitch::from_midi(72, false),
             key: Key::C_MAJOR,
             fund_prog: FundamentalProgression::Fifth,
-            beats: wild_midis
+            beats: sec_dom_midis
                 .iter()
                 .enumerate()
                 .map(|(i, &m)| SopranoBeat {
                     strong: Pitch::from_midi(m, false),
                     weak: None,
                     tied_from_prev: false,
-                    fermata: i + 1 == wild_midis.len(),
+                    fermata: i + 1 == sec_dom_midis.len(),
                     state_hint: SopranoStateHint::Normal,
                 })
                 .collect(),
         };
-        let wild_res = harmonize(&wild, &ChoralConfig::default()).expect("wild chromatic melody failed");
-        assert_eq!(wild_res.skeleton.len(), wild_midis.len());
+        let sec_res = harmonize(&sec_dom, &ChoralConfig::default()).expect("secondary-dominant melody failed");
+        for (i, sl) in sec_res.fill_in.slices.iter().enumerate() {
+            assert!(sl.pitches[0] <= sl.pitches[1] && sl.pitches[1] <= sl.pitches[2] && sl.pitches[2] <= sl.pitches[3]);
+            if i > 0 {
+                let prev = &sec_res.fill_in.slices[i - 1].pitches;
+                for v1 in 0..4 {
+                    for v2 in (v1 + 1)..4 {
+                        let da = prev[v1].semitone_diff(sl.pitches[v1]);
+                        let db = prev[v2].semitone_diff(sl.pitches[v2]);
+                        if da == 0 && db == 0 { continue; }
+                        assert!(!(prev[v1].is_perfect_fifth(prev[v2]) && sl.pitches[v1].is_perfect_fifth(sl.pitches[v2])));
+                        assert!(!(prev[v1].is_perfect_octave_or_unison(prev[v2]) && sl.pitches[v1].is_perfect_octave_or_unison(sl.pitches[v2])));
+                    }
+                }
+            }
+        }
     }
 }

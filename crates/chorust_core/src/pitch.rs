@@ -137,25 +137,22 @@ impl Pitch {
         (other.midi() - self.midi()).abs()
     }
 
-    /// True if the vertical or melodic interval is a perfect 5th (mod octave, excluding unison/octave).
+    /// True if the vertical or melodic interval is a perfect 5th (7 semitones mod 12, enharmonic-proof).
     pub fn is_perfect_fifth(self, other: Pitch) -> bool {
-        let g = self.generic_interval(other);
         let s = self.semitone_distance(other);
-        g > 0 && g % 7 == 4 && s % 12 == 7
+        s > 0 && s % 12 == 7
     }
 
-    /// True if the interval is a diminished 5th (mod octave).
+    /// True if the interval is a diminished 5th / tritone (6 semitones mod 12).
     pub fn is_diminished_fifth(self, other: Pitch) -> bool {
         let g = self.generic_interval(other);
         let s = self.semitone_distance(other);
         g > 0 && g % 7 == 4 && s % 12 == 6
     }
 
-    /// True if the interval is a unison or perfect octave (or multi-octave).
+    /// True if the interval is a unison or perfect octave (enharmonic-proof).
     pub fn is_perfect_octave_or_unison(self, other: Pitch) -> bool {
-        let g = self.generic_interval(other);
-        let s = self.semitone_distance(other);
-        g % 7 == 0 && s % 12 == 0
+        self.semitone_distance(other) % 12 == 0
     }
 
     /// True if the melodic interval is augmented (e.g. aug 2nd = 3 semitones, aug 4th = 6 semitones, aug 5th = 8 semitones).
@@ -357,7 +354,8 @@ impl Key {
             as u8
     }
 
-    /// Closely related keys permitted by CHORAL for a chorale in C major or A minor.
+    /// Closely related keys permitted by CHORAL for a chorale in C major or A minor
+    /// (RC12628 §1.1.2 — tonic, dominant, subdominant, relative, and secondary-dominant keys).
     pub fn closely_related_keys(home: Key) -> Vec<Key> {
         match (home.tonic_letter, home.mode) {
             (0, Mode::Major) => vec![
@@ -378,6 +376,23 @@ impl Key {
             ],
             _ => vec![home],
         }
+    }
+
+    /// Extended Bach modulation keys (adds secondary dominants like V/V, V/vi, Neapolitan/bII)
+    /// while keeping 100% of CHORAL's voice-leading, BSL, and spacing rules strictly enforced.
+    pub fn extended_bach_keys(home: Key) -> Vec<Key> {
+        let mut keys = Self::closely_related_keys(home);
+        let extras = match (home.tonic_letter, home.mode) {
+            (0, Mode::Major) => [Key::D_MAJOR, Key::B_MINOR, Key::from_pc_mode(10, Mode::Major)],
+            (5, Mode::Minor) => [Key::D_MAJOR, Key::B_MINOR, Key::from_pc_mode(10, Mode::Major)],
+            _ => return keys,
+        };
+        for k in extras {
+            if !keys.contains(&k) {
+                keys.push(k);
+            }
+        }
+        keys
     }
 
     /// Natural scale degree pitch class and accidental for scale step `step` (0..6, 0 = tonic).
